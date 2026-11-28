@@ -452,12 +452,12 @@ corpseItemID = 0x2006
 runebookItemID = 0x22C5
 
 FACETS = {
-    0: "Felucca",
-    1: "Trammel",
-    2: "Ilshenar",
-    3: "Malas",
-    4: "Tokuno",
-    5: "TerMur"
+    0: "felucca",
+    1: "trammel",
+    2: "ilshenar",
+    3: "malas",
+    4: "tokuno",
+    5: "termur"
 }
 
 # Categorized Melee Weapon Databases
@@ -1115,61 +1115,37 @@ def UnEquipItemSafe(serial):
 
 def LoadFacetWaypoints():
     global allFacetAreas, activeWaypoints, activeAreaName, currentWaypointIndex
-    map_val = API.GetMap()
-    facet_name = FACETS.get(map_val, 'unknown')
     
-    if facet_name == 'unknown':
-        API.SysMsg("Rail Walker: Unknown facet detected. Rail walking standby.", 33)
-        allFacetAreas = {}
-        activeWaypoints = []
-        activeAreaName = None
-        currentWaypointIndex = 0
-        return
-
-    filename = f"Rail_{facet_name.capitalize()}.txt"
-    rail_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_Rail")
-    resolved_path = os.path.join(rail_dir, filename)
+    map_val = getattr(API.Player, "Map", getattr(API.Player, "Facet", 0))
+    facet_name = FACETS.get(map_val, "unknown")
+    filename = f"waypoints-{facet_name}.json"
     
     allFacetAreas = {}
-    try:
-        with open(resolved_path, 'r') as f:
-            current_section = None
-            for line in f:
-                line = line.strip()
-                if not line: continue
-                if line.startswith("[") and line.endswith("]"):
-                    current_section = line[1:-1]
-                    allFacetAreas[current_section] = []
-                elif current_section and line.isdigit():
-                    # Split the packed integer into X and Y
-                    # Based on the pattern: X is first 4, Y is last 5
-                    val_str = line
-                    if len(val_str) >= 9:
-                        x_val = int(val_str[:4])
-                        y_val = int(val_str[4:])
-                        allFacetAreas[current_section].append({'X': x_val, 'Y': y_val})
-                    else:
-                        # Fallback for shorter numbers
-                        allFacetAreas[current_section].append({'X': int(val_str), 'Y': 0})
-        
-        if allFacetAreas:
-            area_names = ", ".join(list(allFacetAreas.keys()))
-            API.SysMsg(f"Rail Walker: Loaded {len(allFacetAreas)} area sets [{area_names}] from {resolved_path}.", 65)
-            activeWaypoints = []
-            activeAreaName = None
-            currentWaypointIndex = 0
-        else:
-            API.SysMsg(f"Rail Walker: Found file {resolved_path} but it contains no valid waypoints.", 33)
-            activeWaypoints = []
-            activeAreaName = None
-            currentWaypointIndex = 0
-            
-    except Exception as e:
-        API.SysMsg(f"Rail Walker Error loading {resolved_path}: {str(e)}", 33)
-        allFacetAreas = {}
-        activeWaypoints = []
-        activeAreaName = None
-        currentWaypointIndex = 0
+    activeWaypoints = []
+    activeAreaName = ""
+    currentWaypointIndex = -1
+
+    candidate_paths = [
+        filename,
+        os.path.join("LegionScripts", filename),
+    ]
+    if "__file__" in globals():
+        candidate_paths.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), filename))
+
+    resolved_path = next((p for p in candidate_paths if os.path.exists(p)), None)
+
+    if resolved_path:
+        try:
+            with open(resolved_path, 'r') as f:
+                data = json.load(f)
+                if data:
+                    allFacetAreas = data
+                    area_names = ", ".join(list(allFacetAreas.keys()))
+                    API.SysMsg(f"Rail Walker: Loaded {len(allFacetAreas)} area sets [{area_names}] from {resolved_path}.", 65)
+        except Exception as e:
+            API.SysMsg(f"Rail Walker Error loading {resolved_path}: {str(e)}", 33)
+    else:
+        API.SysMsg(f"Rail Walker: File {filename} not found. Rail walking standby.", 33)
 
 def IsKnight():
     has_melee_weapon_skill = any(
@@ -1461,7 +1437,7 @@ def HasArrivedAtWaypoint(targetX, targetY, isLastWaypoint, isHomeRoute):
     if isHomeRoute and not isLastWaypoint and distX <= 1 and distY <= 1:
         return True
 
-    map_val = API.GetMap()
+    map_val = getattr(API.Player, "Map", getattr(API.Player, "Facet", 0))
     if map_val == 0 and distX <= 1 and distY <= 1:
         if stuckPosCounter >= 2:
             API.SysMsg("Rail Walker (Felucca): Waypoint tile occupied! Proceeding from 3x3 position.", 48)
@@ -1799,8 +1775,7 @@ def HandleHealing():
                 return True
     return False
 
-def HandleSpellsAndAbilities(target=None):
-    if target is None: return
+def HandleSpellsAndAbilities(target):
     chivalrySkillValue = GetSkill('Chivalry')
     bushidoSkillObj = API.GetSkill('Bushido')
     bushidoSkill = bushidoSkillObj.Value if bushidoSkillObj else 0.0
@@ -3289,14 +3264,14 @@ def GetHuntingRunebooks(debug=False):
     return [b[2] for b in books]
 
 def RecallHomeUsingBook():
-    """Recalls home using the 'Bleu' runebook (Magery Recall preferred, Chivalry Sacred Journey fallback)."""
-    homeBook = GetRunebookByName("Bleu")
+    """Recalls home using the 'Bleu Bases' runebook (Magery Recall preferred, Chivalry Sacred Journey fallback)."""
+    homeBook = GetRunebookByName("Bleu Bases")
     if not homeBook:
         EnsureBackpackOpened()
-        homeBook = GetRunebookByName("Bleu")
+        homeBook = GetRunebookByName("Bleu Bases")
 
     if not homeBook:
-        API.SysMsg('ERROR: "Bleu" runebook not found in backpack!', 33)
+        API.SysMsg('ERROR: "Bleu Bases" runebook not found in backpack!', 33)
         return False
 
     useMagery = (GetSkill('Magery') >= 40.0)
@@ -3399,8 +3374,6 @@ def HandleCombatOverweightRecall():
     return True
 
 def RecallToSpot(globalIndex, requiredMana=11):
-    if characterRole != 'Miner': return
-    if characterRole != 'Miner': return
     global savedMiningSpot, currentMiningSpotLabel
     savedMiningSpot = None  
 
@@ -3677,39 +3650,94 @@ def HandleMiningCycle():
 # ==========================================
 
 def ToggleBot():
-    global last_map_id, botActive
-    botActive = True
-    last_map_id = -1
-    LoadFacetWaypoints()
+    global botActive, characterRole
+    global currentWaypointIndex, wasInCombat, combatWaitingAtHome
     
-    while not API.StopRequested and botActive and not API.Player.IsDead:
-        # 1. Map / Facet Detection
-        current_map_id = API.GetMap()
-        if current_map_id != last_map_id:
-            last_map_id = current_map_id
-            LoadFacetWaypoints()
-        
-        # 2. Combat & Survival (High Priority)
-        HandleHealing()
-        HandleChivalryHealing()
-        HandleSpellsAndAbilities()
-        HandleWeaponCombat()
-        HandleMageCombat()
-        HandleMageHealing()
-        HandleMinerDefense()
-        HandleCombatOverweightRecall()
-        
-        # 3. Navigation & Movement
-        HandleRailWalking()
-        
-        # 4. Resource Gathering & Management
-        HandleMiningCycle()
-        HandleBodAutomation()
-        
-        # 5. Inventory & Maintenance
-        PerformHomeUnloadAndRestock()
-        
-        # 6. Prevent CPU Hogging
-        API.Pause(0.5)
+    botActive = not botActive
+    
+    if not botActive:
+        API.SysMsg('=== Auto Bot: OFF ===', 33)
+        return
 
+    combatWaitingAtHome = False
+    LoadFacetWaypoints()
+    characterRole = DetermineRole()
+    API.SysMsg(f"=== Auto Bot: ON | Role Detected: {characterRole} ===", 65)
+    EnsureBackpackOpened()
+
+    while not API.StopRequested and botActive and not API.Player.IsDead:
+        
+        if characterRole == "Miner":
+            HandleChivalryHealing()
+            HandleHealing()
+            if len(GetAggressiveMobs()) > 0 or not CheckTimer('lootWaitTimer'):
+                HandleMinerDefense()
+            else:
+                HandleMiningCycle()
+
+        elif characterRole in ["Discord Mage", "Mage"]:
+            HandleChivalryHealing()
+            HandleHealing()
+
+            if HandleCombatOverweightRecall():
+                API.Pause(0.5)
+                continue
+
+            mobs = GetAggressiveMobs()
+            if len(mobs) > 0 or not CheckTimer('lootWaitTimer'):
+                if not wasInCombat:
+                    wasInCombat = True
+                    if currentWaypointIndex > 0: currentWaypointIndex -= 1
+                    API.SysMsg('Combat Engaged! Retrying current waypoint after fight.', 33)
+                HandleMageCombat()
+            else:
+                if wasInCombat:
+                    wasInCombat = False
+                    API.Pause(2.0)
+                if not combatWaitingAtHome:
+                    HandleRailWalking()
+
+        elif characterRole in ["Knight", "Archer Tamer", "Combat (Default)"]:
+            HandleChivalryHealing()
+            HandleHealing()
+
+            if HandleCombatOverweightRecall():
+                API.Pause(0.5)
+                continue
+            
+            mobs = GetAggressiveMobs()
+            if len(mobs) > 0 or not CheckTimer('lootWaitTimer'):
+                if not wasInCombat:
+                    wasInCombat = True
+                    if currentWaypointIndex > 0: currentWaypointIndex -= 1
+                    API.SysMsg('Combat Engaged! Retrying current waypoint after fight.', 33)
+                HandleWeaponCombat()
+            else:
+                if wasInCombat:
+                    wasInCombat = False
+                    API.Pause(2.0)
+                if not combatWaitingAtHome:
+                    HandleRailWalking()
+
+        elif characterRole in ["Blacksmith", "Tailor", "Crafter"]:
+            # 1. Check Blacksmith & Tailor vendors every 31 mins, craft/fill BODs, and return completed BODs
+            HandleBodAutomation()
+
+            # 2. Every 5 mins, smelt raw ore and restock Tinker/Craft tool bags
+            if CheckTimer('blacksmithStockTimer'):
+                if GetBlacksmithSkill() >= 40.0:
+                    SmeltOreFromOreBag()
+                    EnsurePickaxeStock()
+                    EnsurePenStock()
+                    EnsureTongsStock()
+                    EnsureSewingKitStock()
+                    EnsureFletchingToolStock()
+                    EnsureDrawKnifeStock()
+                elif GetTailoringSkill() >= 40.0:
+                    EnsureSewingKitStock()
+                SetTimer('blacksmithStockTimer', blacksmithCheckIntervalSec)
+
+        API.Pause(0.2)
+
+# Start Bot
 ToggleBot()
