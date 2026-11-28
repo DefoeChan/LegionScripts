@@ -1,0 +1,33 @@
+# Configuration Constants
+
+provocationCooldownSec = 10.2
+bandageCooldownSec = 11.0      
+chivHealCooldownSec = 2.5      
+bushidoSpellCooldownSec = 2.0  
+lootDelaySec = 2.0                  # Seconds to wait near a fresh corpse for autoloot to finish
+blacksmithCheckIntervalSec = 300.0  # Check ore/tool/pickaxe/pen/tongs/sewing/fletching/carpentry bags once every 5 minutes
+bodCheckIntervalSec = 1860.0        # Check Blacksmith & Tailor vendors for BOD offers every 31 minutes (1860 sec)
+WAYPOINT_DETECT_RANGE = 6           # Tile radius to detect and lock onto a rail-walking area set
+
+# Mage Kiting Distance Settings
+MAGE_MIN_SAFE_DIST = 5              # Back off if any aggressive mob gets within <= 5 tiles
+MAGE_MAX_CAST_DIST = 8              # Move closer only if target is > 8 tiles away
+
+# Combat Runebook Recall Toggle (keep False until "Hunting ..." runebooks are created)
+ENABLE_HUNTING_RUNEBOOK_RECALL = False
+
+# Direct Home Destination Coordinates after recalling home
+HOME_DEST_X = 765
+HOME_DEST_Y = 1160
+HOME_DEST_Z = 25
+
+# Stock Targets
+PICKAXE_STOCK_TARGET = 100
+PEN_STOCK_TARGET = 20
+TONGS_STOCK_TARGET = 20
+SEWING_KIT_STOCK_TARGET = 20
+FLETCHING_TOOL_STOCK_TARGET = 20
+DRAW_KNIFE_STOCK_TARGET = 20
+
+# Crafting Menu
+CRAFT_MATERIAL_MENU_BUTTON = 7

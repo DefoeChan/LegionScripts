@@ -1,0 +1,71 @@
+# Item and Serial Data
+
+instruments = [0x0E9E, 0x2805, 0x0E9C, 0x0EB3, 0x0EB1, 0x0EB2, 0x0E9D]
+bandageItemID = 0x0E21
+goldItemID = 0x0EED
+pickaxeItemID = 0x0E86
+penItemID = 0x0FBF
+tongsItemID = 0x0FBB
+sewingKitItemID = 0x0F9D
+fletchingToolItemID = 0x1022
+drawKnifeItemID = 0x10E4
+scissorsItemID = 0x0F9E
+
+dropChestSerial = 0x4039D1EA
+goldBagSerial = 0x400F9448           # Dedicated bag for unloading gold coins (0x0EED)
+oreBagSerial = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
+forgeSerial = 0x00000000             # Set specific Forge serial, or leave 0x00000000 to auto-detect nearby forge
+pickaxeSupplyBagSerial = 0x400DA706
+penSupplyBagSerial = 0x400F9449      # Dedicated bag for crafted Scribe's Pens
+smithHammerBagSerial = 0x40961EE5    # Dedicated bag for crafted Tongs / Blacksmithy tools
+sewingKitBagSerial = 0x40961EE6      # Dedicated bag for crafted Sewing Kits
+fletchingToolBagSerial = 0x409F795C  # Dedicated bag for crafted Fletcher's Tools
+carpentryToolBagSerial = 0x409F7963  # Dedicated bag for crafted Draw Knives / Carpentry tools
+tinkerToolBagSerial = 0x400F9444
+CRAFTING_RESOURCES_BAG = 0x400DA707  # Crafting resources bag where ingots, cloth, leather, and rare mining gems are stored
+ingotBagSerial = CRAFTING_RESOURCES_BAG
+ingotItemID = 0x1BF2
+ingotColor = 0x0000
+tinkerToolItemID = 0x1EB8
+
+# Vendor and BOD Serials
+blacksmithVendorSerial = 0x00000000
+tailorVendorSerial = 0x00000000
+trashBarrelSerial = 0x00000000
+bodBookSerial = 0x00000000
+BOD_VENDOR_CONTEXT_INDEX = 1
+
+# Gump and Button IDs
+craftingGumpID = 0x38920ABD
+tinkeringGumpID = 0x38920ABD
+tinkerToolGumpButton = 23
+drawKnifeGumpButton = 37
+sewingKitGumpButton = 44
+tongsGumpButton = 86
+pickaxeGumpButton = 114
+fletchingToolGumpButton = 142
+scribePenGumpButton = 156
+
+# BOD Graphic & Gump IDs
+bodItemID = 0x2258
+bodBookItemID = 0x2259
+trashBarrelGraphicID = 0x0E77
+SMALL_BOD_GUMP_IDS = (0x54F555DF, 0x9BADE6EA)
+LARGE_BOD_GUMP_IDS = (0x29591502, 0xBE0DAD1E)
+BOD_OFFER_GUMP_IDS = (0x9BADE6EA, 0xBE0DAD1E)
+
+# Tailoring/Crafting Item IDs
+clothItemIDs = [0x1766, 0x1767, 0x1765, 0x1768]
+boltOfClothItemIDs = [0x0F95, 0x0F96, 0x0F97, 0x0F98, 0x0F99, 0x0F9A, 0x0F9B, 0x0F9C]
+leatherItemIDs = [0x1081, 0x1067]
+hideItemIDs = [0x1078, 0x1079]
+
+# Facets
+FACETS = {
+    0: "Felucca",
+    1: "Trammel",
+    2: "Ilshenar",
+    3: "Malas",
+    4: "Tokuno",
+    5: "TerMur"
+}
