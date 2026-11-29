@@ -4,6 +4,8 @@ import _Data.Data_Minable as Data_Minable
 import API
 import os
 
+FACETS = {0: "felucca", 1: "trammel", 2: "ilshenar", 3: "malas", 4: "tokuno", 5: "termur"}
+
 class Role_RailWalker(RoleBase):
     def __init__(self, api):
         super().__init__(api)
@@ -29,8 +31,23 @@ class Role_RailWalker(RoleBase):
     def on_start(self):
         print("[RailWalker] Starting operations...")
 
+    def _GetRobustMap(self):
+        try:
+            m = self.api.GetMap()
+            if m == 0:
+                p_map = getattr(self.api.Player, "Map", 0)
+                if p_map != 0: return p_map
+                p_facet = getattr(self.api.Player, "Facet", 0)
+                if p_facet != 0: return p_facet
+            return m
+        except:
+            try:
+                return self.api.GetMap()
+            except:
+                return 0
+
     def main_loop(self):
-        current_map = self.api.GetMap()
+        current_map = self._GetRobustMap()
         if current_map != self.last_map:
             self.api.SysMsg(f"Rail Walker: Map change detected ({self.last_map} -> {current_map}). Reloading waypoints...", 65)
             self.LoadFacetWaypoints()
@@ -77,7 +94,7 @@ class Role_RailWalker(RoleBase):
     
 
     def LoadFacetWaypoints(self):
-        map_val = self.api.GetMap()
+        map_val = self._GetRobustMap()
         facet_name = FACETS.get(map_val, "unknown")
     
         if facet_name == "unknown":
@@ -163,7 +180,7 @@ class Role_RailWalker(RoleBase):
         if isHomeRoute and not isLastWaypoint and distX <= 1 and distY <= 1:
             return True
     
-        map_val = self.api.GetMap()
+        map_val = self._GetRobustMap()
         if map_val == 0 and distX <= 1 and distY <= 1:
             if self.stuckPosCounter >= 2:
                 self.api.SysMsg("Rail Walker (Felucca): Waypoint tile occupied! Proceeding from 3x3 position.", 48)

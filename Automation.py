@@ -46,7 +46,7 @@ goldBagSerial = 0x400F9448           # Dedicated bag for unloading gold coins (0
 oreBagSerial = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
 forgeSerial = 0x00000000             # Set specific Forge serial, or leave 0x00000000 to auto-detect nearby forge
 pickaxeSupplyBagSerial = 0x400DA706
-penSupplyBagSerial = 0x400F9449      # Dedicated bag for crafted Scribe's Pens
+penSupplyBagSerial = 0x40A9FA04      # Dedicated bag for crafted Scribe's Pens
 smithHammerBagSerial = 0x40961EE5    # Dedicated bag for crafted Tongs / Blacksmithy tools
 sewingKitBagSerial = 0x40961EE6      # Dedicated bag for crafted Sewing Kits
 fletchingToolBagSerial = 0x409F795C  # Dedicated bag for crafted Fletcher's Tools
@@ -1115,33 +1115,47 @@ def UnEquipItemSafe(serial):
 
 def LoadFacetWaypoints():
     global allFacetAreas, activeWaypoints, activeAreaName, currentWaypointIndex
-    
-    map_val = getattr(API.Player, "Map", getattr(API.Player, "Facet", 0))
+    map_val = API.GetMap()
     facet_name = FACETS.get(map_val, "unknown")
-    filename = f"waypoints-{facet_name}.json"
     
-    allFacetAreas = {}
-    activeWaypoints = []
-    activeAreaName = ""
-    currentWaypointIndex = -1
+    if facet_name == "unknown":
+        API.SysMsg("Rail Walker: Unknown facet detected. Rail walking standby.", 33)
+        return
 
+    filename = f"Rail_{facet_name}.txt"
     candidate_paths = [
-        filename,
-        os.path.join("LegionScripts", filename),
+        os.path.join("_Rail", filename),
+        os.path.join("LegionScripts", "_Rail", filename),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "_Rail", filename)
     ]
-    if "__file__" in globals():
-        candidate_paths.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), filename))
 
     resolved_path = next((p for p in candidate_paths if os.path.exists(p)), None)
 
     if resolved_path:
         try:
+            new_areas = {}
+            current_area = None
             with open(resolved_path, 'r') as f:
-                data = json.load(f)
-                if data:
-                    allFacetAreas = data
-                    area_names = ", ".join(list(allFacetAreas.keys()))
-                    API.SysMsg(f"Rail Walker: Loaded {len(allFacetAreas)} area sets [{area_names}] from {resolved_path}.", 65)
+                for line in f:
+                    line = line.strip()
+                    if not line: continue
+                    if line.startswith('[') and line.endswith(']'):
+                        current_area = line[1:-1]
+                        new_areas[current_area] = []
+                    elif current_area:
+                        num_str = line
+                        if len(num_str) >= 6:
+                            x = int(num_str[:5])
+                            y = int(num_str[5:])
+                            new_areas[current_area].append({'X': x, 'Y': y})
+            
+            if new_areas:
+                allFacetAreas = new_areas
+                activeWaypoints = []
+                activeAreaName = ""
+                currentWaypointIndex = -1
+                area_names = ", ".join(list(allFacetAreas.keys()))
+                API.SysMsg(f"Rail Walker: Loaded {len(allFacetAreas)} area sets [{area_names}] from {resolved_path}.", 65)
         except Exception as e:
             API.SysMsg(f"Rail Walker Error loading {resolved_path}: {str(e)}", 33)
     else:
@@ -1437,7 +1451,7 @@ def HasArrivedAtWaypoint(targetX, targetY, isLastWaypoint, isHomeRoute):
     if isHomeRoute and not isLastWaypoint and distX <= 1 and distY <= 1:
         return True
 
-    map_val = getattr(API.Player, "Map", getattr(API.Player, "Facet", 0))
+    map_val = API.GetMap()
     if map_val == 0 and distX <= 1 and distY <= 1:
         if stuckPosCounter >= 2:
             API.SysMsg("Rail Walker (Felucca): Waypoint tile occupied! Proceeding from 3x3 position.", 48)
