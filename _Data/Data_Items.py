@@ -16,7 +16,7 @@ goldBagSerial = 0x400F9448           # Dedicated bag for unloading gold coins (0
 oreBagSerial = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
 forgeSerial = 0x00000000             # Set specific Forge serial, or leave 0x00000000 to auto-detect nearby forge
 pickaxeSupplyBagSerial = 0x400DA706
-penSupplyBagSerial = 0x40A9FA04      # Dedicated bag for crafted Scribe's Pens
+penSupplyBagSerial = 0x400F9449      # Dedicated bag for crafted Scribe's Pens
 smithHammerBagSerial = 0x40961EE5    # Dedicated bag for crafted Tongs / Blacksmithy tools
 sewingKitBagSerial = 0x40961EE6      # Dedicated bag for crafted Sewing Kits
 fletchingToolBagSerial = 0x409F795C  # Dedicated bag for crafted Fletcher's Tools
@@ -46,12 +46,24 @@ pickaxeGumpButton = 114
 fletchingToolGumpButton = 142
 scribePenGumpButton = 156
 
+# Blacksmithy menu (0x38920ABD) action buttons - verified by user recording 2026-11-30.
+# The gump is a grid stepping by 7: column A (id % 7 == 0) = actions, column B (id % 7 == 1) = categories.
+CRAFT_GUMP_EXIT_BUTTON = 0            # Exit
+CRAFT_MATERIAL_MENU_BUTTON = 7        # Choose material (metal)
+CRAFT_SMELT_ITEM_BUTTON = 14          # Smelt Item (tongs -> target ore stack; no forge required)
+CRAFT_MAKE_LAST_BUTTON = 21           # Make Last
+CRAFT_REPAIR_ITEM_BUTTON = 42         # Repair Item
+CRAFT_SCALE_MATERIAL_MENU_BUTTON = 56 # Choose material (scale)
+CRAFT_ENHANCE_ITEM_BUTTON = 63        # Enhance Item
+# Category buttons (id % 7 == 1): 1=Ringmail 8=Chainmail 15=Platemail 22=Helmets 29=Shields
+# 36=Bladed 43=Axes 50=Polearms 57=Bashing 64=Dragon Scale Armor (see Data_BOD.py)
+
 # BOD Graphic & Gump IDs
 bodItemID = 0x2258
 bodBookItemID = 0x2259
 trashBarrelGraphicID = 0x0E77
-SMALL_BOD_GUMP_IDS = (0x54F555DF, 0x9BADE6EA)
-LARGE_BOD_GUMP_IDS = (0x29591502, 0xBE0DAD1E)
+SMALL_BOD_GUMP_IDS = (0x54F555DF, 0x9BADE6EA, 0x5AFBD742)  # + 0x5AFBD742 observed on a small blacksmith BOD deed (recording 2026-11-30)
+LARGE_BOD_GUMP_IDS = (0x29591502, 0xBE0DAD1E, 0xA125B54A)  # + 0xA125B54A observed on a large BOD deed (recording 2026-11-30)
 BOD_OFFER_GUMP_IDS = (0x9BADE6EA, 0xBE0DAD1E)
 
 # Tailoring/Crafting Item IDs

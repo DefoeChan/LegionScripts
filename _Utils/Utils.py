@@ -3,9 +3,18 @@ import sys
 import time
 import re
 import json
+from _Data.Data_Items import *
+from _Data.Data_Config import (
+    WAYPOINT_DETECT_RANGE, MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST,
+    ENABLE_HUNTING_RUNEBOOK_RECALL, HOME_DEST_X, HOME_DEST_Y, HOME_DEST_Z,
+    PICKAXE_STOCK_TARGET, PEN_STOCK_TARGET, TONGS_STOCK_TARGET,
+    SEWING_KIT_STOCK_TARGET, FLETCHING_TOOL_STOCK_TARGET, DRAW_KNIFE_STOCK_TARGET
+)
+from _Data.Data_Minable import rareMiningGemIDs
 
 api = None
 timers = {}
+
 
 # ============================================================================
 # GLOBAL CONTEXT (To be populated by Automation.py at runtime)
@@ -258,50 +267,50 @@ def IsOverweightThreshold(ratio=0.90):
         return cur_weight >= (max_weight * ratio)
 
 
-def UnloadGoldFromBackpack(bp=None, target_bag_serial=goldBagSerial, max_passes=4):
+def UnloadGoldFromBackpack(bp=None, target_bag_serial=None, max_passes=4):
         """Moves all gold coins (0x0EED) in backpack into goldBagSerial (0x400F9448)."""
+        if target_bag_serial is None:
+                target_bag_serial = goldBagSerial
         if bp is None:
-            bp = GetBackpack()
+                bp = GetBackpack()
         if GetTotalGoldCountInBackpack(bp) == 0:
-            return True
-    
+                return True
+
         target_bag = FindObjectSafe(target_bag_serial)
         if not target_bag:
-            api.SysMsg(f"Gold Unload ERROR: Gold bag 0x{target_bag_serial:X} not found nearby!", 33)
-            return False
-    
-        for attempt in range(max_passes):
-            if api.StopRequested or not botActive or api.Player.IsDead:
+                api.SysMsg(f"Gold Unload ERROR: Gold bag 0x{target_bag_serial:X} not found nearby!", 33)
                 return False
-    
-            if GetTotalGoldCountInBackpack(bp) == 0:
-                return True
-    
-            api.UseObject(target_bag.Serial)
-            api.Pause(0.8)
-    
-            if hasattr(API, "FindTypeAll"):
-                gold_stacks = api.FindTypeAll(goldItemID, bp) or []
-            else:
-                single = api.FindType(goldItemID, bp)
-                gold_stacks = [single] if single else []
-    
-            for g in gold_stacks:
-                if api.StopRequested or not botActive:
-                    return False
-                api.MoveItem(g.Serial, target_bag.Serial, 0)
-                api.Pause(0.9)
-    
-            if GetTotalGoldCountInBackpack(bp) == 0:
-                api.SysMsg("Gold Unload: All gold unloaded into gold bag.", 65)
-                return True
-    
-            api.SysMsg(f"Gold Unload: Retrying leftover gold unload (attempt {attempt + 2}/{max_passes})...", 48)
-            api.Pause(1.0)
-    
+
+        for attempt in range(max_passes):
+                if api.StopRequested or not botActive or api.Player.IsDead:
+                        return False
+
+                if GetTotalGoldCountInBackpack(bp) == 0:
+                        return True
+
+                api.UseObject(target_bag.Serial)
+                api.Pause(0.8)
+
+                if hasattr(API, "FindTypeAll"):
+                        gold_stacks = api.FindTypeAll(goldItemID, bp) or []
+                else:
+                        single = api.FindType(goldItemID, bp)
+                        gold_stacks = [single] if single else []
+
+                for g in gold_stacks:
+                        if api.StopRequested or not botActive:
+                                return False
+                        api.MoveItem(g.Serial, target_bag.Serial, 0)
+                        api.Pause(0.9)
+
+                if GetTotalGoldCountInBackpack(bp) == 0:
+                        api.SysMsg("Gold Unload: All gold unloaded into gold bag.", 65)
+                        return True
+
+                api.SysMsg(f"Gold Unload: Retrying leftover gold unload (attempt {attempt + 2}/{max_passes})...", 48)
+                api.Pause(1.0)
+
         return GetTotalGoldCountInBackpack(bp) == 0
-
-
 def UnloadGemsFromBackpack(bp, target_bag_serial, max_passes=3):
         """Moves all rare mining gems in backpack into crafting resources / reagent bag (CRAFTING_RESOURCES_BAG)."""
         if GetTotalRareGemCountInBackpack(bp) == 0:
@@ -449,6 +458,38 @@ def IsArcherTamer():
                 for skill in ('Archery', 'Tactics', 'Chivalry', 'Resisting Spells')
             )
         )
+
+
+def IsDiscordMage():
+        has_bard_debuff = (
+            GetSkill('Discordance') >= 100.0
+            or GetSkill('Peacemaking') >= 100.0
+        )
+        return (
+            GetSkill('Magery') >= 80.0
+            and GetEvalIntelSkill() >= 80.0
+            and GetSkill('Spirit Speak') >= 80.0
+            and GetSkill('Musicianship') >= 80.0
+            and has_bard_debuff
+        )
+
+
+def IsMage():
+        return (
+            GetSkill('Magery') >= 80.0
+            and GetEvalIntelSkill() >= 80.0
+            and GetSkill('Necromancy') >= 80.0
+            and GetSkill('Spirit Speak') >= 80.0
+            and GetSkill('Meditation') >= 80.0
+            and GetSkill('Resisting Spells') >= 80.0
+        )
+
+
+def HasWeaponSkillAbove30():
+        for skill in ('Archery', 'Swordsmanship', 'Mace Fighting', 'Fencing'):
+            if GetSkill(skill) >= 30.0:
+                return True
+        return False
 
 
 def RunToTile(x, y, z=None):
@@ -1125,128 +1166,127 @@ def RecallHomeUsingBook():
         return True
 
 
-def RecallToHuntingSpot(globalIndex, requiredMana=11):
-        """Recalls to a rune in 'Hunting ...' runebooks when ENABLE_HUNTING_RUNEBOOK_RECALL is enabled."""
-        global currentHuntingSpotLabel
-        if not ENABLE_HUNTING_RUNEBOOK_RECALL:
-            return False
-    
-        huntingBooks = GetHuntingRunebooks(debug=False)
-        if not huntingBooks:
-            EnsureBackpackOpened()
-            huntingBooks = GetHuntingRunebooks(debug=True)
-    
-        if not huntingBooks:
-            api.SysMsg('Combat: No "Hunting ..." runebooks found in backpack.', 48)
-            return False
-    
+
+def RecallToSpot(instance, globalIndex, requiredMana=11):
+        """Recalls to a mining rune in a 'Mining xx' runebook."""
+        instance.saved_mining_spot = None
+        
+        miningBooks = instance.GetMiningRunebooks(debug=False)
+        if not miningBooks:
+                EnsureBackpackOpened()
+                miningBooks = instance.GetMiningRunebooks(debug=True)
+        
+        if not miningBooks:
+                api.SysMsg('Miner ERROR: No "Mining xx" runebooks found in backpack!', 33)
+                api.Pause(3.0)
+                return
+        
         bookIndex = (globalIndex - 1) // 16
         runeIndexInBook = ((globalIndex - 1) % 16) + 1
-        if bookIndex >= len(huntingBooks):
-            bookIndex = 0
-    
-        targetBook = huntingBooks[bookIndex]
-        bookText = GetItemFullText(targetBook)
-        bookMatch = re.search(r'(hunting\s*[a-z0-9_-]*)', bookText, re.IGNORECASE)
-        bookName = bookMatch.group(1).strip() if bookMatch else f"Hunting Book #{bookIndex + 1}"
-        currentHuntingSpotLabel = f"{bookName} - Rune #{runeIndexInBook} (Spot #{globalIndex})"
-    
-        useMagery = (GetSkill('Magery') >= 40.0)
-        minMana = requiredMana if useMagery else 15
-        if api.Player.Mana < minMana:
-            api.SysMsg(f"Combat: Low Mana ({api.Player.Mana}/{minMana})! Waiting to recall...", 48)
-            while not api.StopRequested and api.Player.Mana < minMana and botActive and not api.Player.IsDead:
-                api.Pause(1.0)
-    
-        buttonID = (5 + ((runeIndexInBook - 1) * 6)) if useMagery else (7 + ((runeIndexInBook - 1) * 6))
-        api.CancelTarget()
-        api.UseObject(targetBook.Serial)
-        if api.WaitForGump(0x554B87F3, 5.0):
-            api.ReplyGump(buttonID, 0x554B87F3)
-        api.Pause(4.0)
-        return True
-
-
-def HandleCombatOverweightRecall():
-        """When a combat character reaches >= 90% max weight, recalls home and unloads gold into goldBagSerial."""
-        global currentWaypointIndex, activeWaypoints, activeAreaName, wasInCombat
-        global currentHuntingRuneIndex, combatWaitingAtHome
-    
-        if not IsOverweightThreshold(0.90):
-            return False
-    
-        bp = GetBackpack()
-        cur_w = getattr(api.Player, "Weight", 0) or 0
-        max_w = getattr(api.Player, "WeightMax", getattr(api.Player, "MaxWeight", 400)) or 400
-        api.SysMsg(f"Combat ({characterRole}): Reached 90% max weight ({cur_w}/{max_w})! Recalling home to unload gold...", 48)
-    
-        SetWarModeSafe(False)
-        activeWaypoints = []
-        activeAreaName = ""
-        currentWaypointIndex = -1
-        wasInCombat = False
-    
-        if RecallHomeUsingBook():
-            PathfindToHomeCoord(HOME_DEST_X, HOME_DEST_Y, HOME_DEST_Z, timeout_sec=25.0)
-            UnloadGoldFromBackpack(bp, goldBagSerial, max_passes=4)
-    
-            if ENABLE_HUNTING_RUNEBOOK_RECALL:
-                huntingBooks = GetHuntingRunebooks()
-                if huntingBooks:
-                    maxRunes = len(huntingBooks) * 16
-                    currentHuntingRuneIndex = (currentHuntingRuneIndex % maxRunes) + 1
-                    api.SysMsg(f"Combat: Recalling to {currentHuntingSpotLabel}...", 65)
-                    RecallToHuntingSpot(currentHuntingRuneIndex, requiredMana=20)
-                    combatWaitingAtHome = False
-                    return True
-    
-            combatWaitingAtHome = True
-            api.SysMsg("Combat: Gold unloaded at home. Standing by (Hunting runebook recall not yet enabled).", 65)
-        return True
-
-
-def RecallToSpot(globalIndex, requiredMana=11):
-        global self.saved_mining_spot, self.current_mining_spot_label
-        self.saved_mining_spot = None  
-    
-        miningBooks = GetMiningRunebooks(debug=False)
-        if not miningBooks:
-            EnsureBackpackOpened()
-            miningBooks = GetMiningRunebooks(debug=True)
-    
-        if not miningBooks:
-            api.SysMsg('Miner ERROR: No "Mining xx" runebooks found in backpack!', 33)
-            api.Pause(3.0)
-            return
-    
-        bookIndex = (globalIndex - 1) // 16
-        runeIndexInBook = ((globalIndex - 1) % 16) + 1
-    
-        if bookIndex >= len(miningBooks): bookIndex = 0
-    
+        if bookIndex >= len(miningBooks):
+                bookIndex = 0
+        
         targetBook = miningBooks[bookIndex]
         bookText = GetItemFullText(targetBook)
         bookMatch = re.search(r'(mining\s*\d+)', bookText, re.IGNORECASE)
         bookName = bookMatch.group(1) if bookMatch else f"Book #{bookIndex + 1}"
-        self.current_mining_spot_label = f"{bookName} - Rune #{runeIndexInBook} (Spot #{globalIndex})"
-    
+        instance.current_mining_spot_label = f"{bookName} - Rune #{runeIndexInBook} (Spot #{globalIndex})"
+        
         if api.Player.Mana < requiredMana:
-            api.SysMsg(f"Miner: Low Mana ({api.Player.Mana}/{requiredMana})! Waiting...", 48)
-            while not api.StopRequested and api.Player.Mana < requiredMana and botActive and not api.Player.IsDead:
-                if len(GetAggressiveMobs()) > 0:
-                    HandleMinerDefense()
-                    return
-                api.Pause(1.0)
-    
-        # Prefer Magery Recall (Button 5 base); fallback to Chivalry Sacred Journey (Button 7 base) only if Magery < 40
+                api.SysMsg(f"Miner: Low Mana ({api.Player.Mana}/{requiredMana})! Waiting...", 48)
+                while not api.StopRequested and api.Player.Mana < requiredMana and botActive and not api.Player.IsDead:
+                        if len(GetAggressiveMobs()) > 0:
+                                instance.HandleMinerDefense()
+                                return
+                        api.Pause(1.0)
+        
         useMagery = (GetSkill('Magery') >= 40.0)
         buttonID = (5 + ((runeIndexInBook - 1) * 6)) if useMagery else (7 + ((runeIndexInBook - 1) * 6))
-    
+        
         api.CancelTarget()
         api.UseObject(targetBook.Serial)
         if api.WaitForGump(0x554B87F3, 5.0):
-            api.ReplyGump(buttonID, 0x554B87F3)
+                api.ReplyGump(buttonID, 0x554B87F3)
         api.Pause(4.0)
-        self.saved_mining_spot = (int(api.Player.X), int(api.Player.Y))
-        ResetMiningTileCaches()
+        instance.saved_mining_spot = (int(api.Player.X), int(api.Player.Y))
+        instance.ResetMiningTileCaches()
 
+def RecallToHuntingSpot(instance, globalIndex, requiredMana=11):
+        """Recalls to a rune in 'Hunting ...' runebooks when ENABLE_HUNTING_RUNEBOOK_RECALL is enabled."""
+        if not ENABLE_HUNTING_RUNEBOOK_RECALL:
+                return False
+        
+        huntingBooks = GetHuntingRunebooks(debug=False)
+        if not huntingBooks:
+                EnsureBackpackOpened()
+                huntingBooks = GetHuntingRunebooks(debug=True)
+        
+        if not huntingBooks:
+                api.SysMsg('Combat: No "Hunting ..." runebooks found in backpack.', 48)
+                return False
+        
+        bookIndex = (globalIndex - 1) // 16
+        runeIndexInBook = ((globalIndex - 1) % 16) + 1
+        if bookIndex >= len(huntingBooks):
+                bookIndex = 0
+        
+        targetBook = huntingBooks[bookIndex]
+        bookText = GetItemFullText(targetBook)
+        bookMatch = re.search(r'(hunting\s*[a-z0-9_-]*)', bookText, re.IGNORECASE)
+        bookName = bookMatch.group(1).strip() if bookMatch else f"Hunting Book #{bookIndex + 1}"
+        if hasattr(instance, 'current_hunting_spot_label'):
+                instance.current_hunting_spot_label = f"{bookName} - Rune #{runeIndexInBook} (Spot #{globalIndex})"
+        
+        useMagery = (GetSkill('Magery') >= 40.0)
+        minMana = requiredMana if useMagery else 15
+        if api.Player.Mana < minMana:
+                api.SysMsg(f"Combat: Low Mana ({api.Player.Mana}/{minMana})! Waiting to recall...", 48)
+                while not api.StopRequested and api.Player.Mana < minMana and botActive and not api.Player.IsDead:
+                        api.Pause(1.0)
+        
+        buttonID = (5 + ((runeIndexInBook - 1) * 6)) if useMagery else (7 + ((runeIndexInBook - 1) * 6))
+        api.CancelTarget()
+        api.UseObject(targetBook.Serial)
+        if api.WaitForGump(0x554B87F3, 5.0):
+                api.ReplyGump(buttonID, 0x554B87F3)
+        api.Pause(4.0)
+        return True
+
+def HandleCombatOverweightRecall(instance):
+        """When a combat character reaches >= 90% max weight, recalls home and unloads gold into goldBagSerial."""
+        if not IsOverweightThreshold(0.90):
+                return False
+        
+        bp = GetBackpack()
+        cur_w = getattr(api.Player, "Weight", 0) or 0
+        max_w = getattr(api.Player, "WeightMax", getattr(api.Player, "MaxWeight", 400)) or 400
+        role_name = getattr(instance, 'name', "Character")
+        api.SysMsg(f"Combat ({role_name}): Reached 90% max weight ({cur_w}/{max_w})! Recalling home to unload gold...", 48)
+        
+        SetWarModeSafe(False)
+        if hasattr(instance, 'activeWaypoints'): instance.activeWaypoints = []
+        if hasattr(instance, 'activeAreaName'): instance.activeAreaName = ""
+        if hasattr(instance, 'currentWaypointIndex'): instance.currentWaypointIndex = -1
+        if hasattr(instance, 'wasInCombat'): instance.wasInCombat = False
+        
+        if RecallHomeUsingBook():
+                PathfindToHomeCoord(HOME_DEST_X, HOME_DEST_Y, HOME_DEST_Z, timeout_sec=25.0)
+                UnloadGoldFromBackpack(bp, goldBagSerial, max_passes=4)
+        
+                if ENABLE_HUNTING_RUNEBOOK_RECALL:
+                        huntingBooks = GetHuntingRunebooks()
+                        if huntingBooks:
+                                maxRunes = len(huntingBooks) * 16
+                                if hasattr(instance, 'current_hunting_rune_index'):
+                                        instance.current_hunting_rune_index = (instance.current_hunting_rune_index % maxRunes) + 1
+                                        if hasattr(instance, 'current_hunting_spot_label'):
+                                                api.SysMsg(f"Combat: Recalling to {instance.current_hunting_spot_label}...", 65)
+                                        RecallToHuntingSpot(instance, instance.current_hunting_rune_index, requiredMana=20)
+                                        if hasattr(instance, 'combatWaitingAtHome'):
+                                                instance.combatWaitingAtHome = False
+                                return True
+        
+                if hasattr(instance, 'combatWaitingAtHome'):
+                        instance.combatWaitingAtHome = True
+                api.SysMsg("Combat: Gold unloaded at home. Standing by (Hunting runebook recall not yet enabled).", 65)
+        return True

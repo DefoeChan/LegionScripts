@@ -7,6 +7,8 @@ bushidoSpellCooldownSec = 2.0
 lootDelaySec = 2.0                  # Seconds to wait near a fresh corpse for autoloot to finish
 blacksmithCheckIntervalSec = 300.0  # Check ore/tool/pickaxe/pen/tongs/sewing/fletching/carpentry bags once every 5 minutes
 bodCheckIntervalSec = 1860.0        # Check Blacksmith & Tailor vendors for BOD offers every 31 minutes (1860 sec)
+SKIP_MISSING_COLORED_MATS = True    # Skip BODs requiring colored ingots/leather if not stocked in CRAFTING_RESOURCES_BAG
+ACCEPT_LARGE_BODS = True            # Accept Large BODs when offered by vendors
 WAYPOINT_DETECT_RANGE = 6           # Tile radius to detect and lock onto a rail-walking area set
 
 # Mage Kiting Distance Settings
@@ -29,5 +31,3 @@ SEWING_KIT_STOCK_TARGET = 20
 FLETCHING_TOOL_STOCK_TARGET = 20
 DRAW_KNIFE_STOCK_TARGET = 20
 
-# Crafting Menu
-CRAFT_MATERIAL_MENU_BUTTON = 7

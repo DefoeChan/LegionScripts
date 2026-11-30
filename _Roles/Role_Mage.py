@@ -1,7 +1,7 @@
 from _Roles.Role_Base import RoleBase
 import _Utils.Utils as Utils
+from _Data.Data_Config import MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST
 import _Data.Data_Minable as Data_Minable
-import API
 
 class Role_Mage(RoleBase):
     def __init__(self, api):
@@ -32,7 +32,7 @@ class Role_Mage(RoleBase):
         """
     
     
-        mobs = GetAggressiveMobs()
+        mobs = Utils.GetAggressiveMobs()
         if IsWaitingForLoot(mobs):
             return
     
@@ -40,7 +40,7 @@ class Role_Mage(RoleBase):
             return
     
         # 1. Back off immediately if any aggressive mob gets too close (<= 5 tiles)
-        is_retreating = KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST)
+        is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST)
     
         # 2. Heal / cure self (can be cast while retreating or at safe distance)
         if HandleMageHealing():
@@ -72,7 +72,7 @@ class Role_Mage(RoleBase):
     
         # 4. Move closer ONLY if target is beyond max casting range (> 8 tiles)
         if targetToAttack.Distance > MAGE_MAX_CAST_DIST:
-            RunToTile(targetToAttack.X, targetToAttack.Y)
+            Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
     
         # 5. Discordance / Peacemaking debuff if Discord Mage
@@ -80,68 +80,68 @@ class Role_Mage(RoleBase):
             TryBardDebuffTarget(targetToAttack)
     
         # 6. Defensive / utility buffs (Attune Weapon)
-        spellweaving = GetSkill('Spellweaving')
+        spellweaving = Utils.GetSkill('Spellweaving')
         mana = getattr(API.Player, "Mana", 100)
-        if spellweaving >= 50.0 and mana >= 24 and CheckTimer('attuneWeaponTimer'):
+        if spellweaving >= 50.0 and mana >= 24 and Utils.CheckTimer('attuneWeaponTimer'):
             API.CancelTarget()
             API.CastSpell('Attune Weapon')
-            SetTimer('attuneWeaponTimer', 60.0)
-            SetTimer('mageCastTimer', 1.5)
+            Utils.SetTimer('attuneWeaponTimer', 60.0)
+            Utils.SetTimer('mageCastTimer', 1.5)
             return
     
         # 7. Offensive spell rotation from safe ranged distance
-        if not CheckTimer('mageCastTimer'):
+        if not Utils.CheckTimer('mageCastTimer'):
             return
     
-        magery = GetSkill('Magery')
+        magery = Utils.GetSkill('Magery')
         eval_intel = GetEvalIntelSkill()
-        necro = GetSkill('Necromancy')
+        necro = Utils.GetSkill('Necromancy')
         nearbyCount = sum(1 for m in mobs if m.Distance <= 2)
     
         if necro >= 60.0 and nearbyCount >= 2 and mana >= 23:
             API.CancelTarget()
             API.CastSpell('Wither')
-            SetTimer('mageCastTimer', 2.2)
+            Utils.SetTimer('mageCastTimer', 2.2)
         elif eval_intel < 50.0 and magery >= 50.0 and mana >= 14:
             API.CancelTarget()
             API.CastSpell('Mind Blast')
             if API.WaitForTarget(timeout=2.4):
                 API.Target(targetToAttack.Serial)
-            SetTimer('mageCastTimer', 2.1)
+            Utils.SetTimer('mageCastTimer', 2.1)
         elif magery >= 70.0 and mana >= 40 and getattr(targetToAttack, "Hits", 0) > 60:
             API.CancelTarget()
             API.CastSpell('Flamestrike')
             if API.WaitForTarget(timeout=2.8):
                 API.Target(targetToAttack.Serial)
-            SetTimer('mageCastTimer', 2.4)
+            Utils.SetTimer('mageCastTimer', 2.4)
         elif magery >= 60.0 and mana >= 20:
             API.CancelTarget()
             API.CastSpell('Energy Bolt')
             if API.WaitForTarget(timeout=2.5):
                 API.Target(targetToAttack.Serial)
-            SetTimer('mageCastTimer', 2.1)
+            Utils.SetTimer('mageCastTimer', 2.1)
         elif magery >= 40.0 and mana >= 11:
             API.CancelTarget()
             API.CastSpell('Lightning')
             if API.WaitForTarget(timeout=2.0):
                 API.Target(targetToAttack.Serial)
-            SetTimer('mageCastTimer', 1.8)
+            Utils.SetTimer('mageCastTimer', 1.8)
         elif magery >= 30.0 and mana >= 9:
             API.CancelTarget()
             API.CastSpell('Fireball')
             if API.WaitForTarget(timeout=1.8):
                 API.Target(targetToAttack.Serial)
-            SetTimer('mageCastTimer', 1.6)
+            Utils.SetTimer('mageCastTimer', 1.6)
     
 
     def HandleMageHealing():
         """Handles self-cure and self-healing for Mage / Discord Mage roles."""
-        if not CheckTimer('mageHealTimer'):
+        if not Utils.CheckTimer('mageHealTimer'):
             return False
     
-        magery = GetSkill('Magery')
-        spirit_speak = GetSkill('Spirit Speak')
-        spellweaving = GetSkill('Spellweaving')
+        magery = Utils.GetSkill('Magery')
+        spirit_speak = Utils.GetSkill('Spirit Speak')
+        spellweaving = Utils.GetSkill('Spellweaving')
         hits = getattr(API.Player, "Hits", 100)
         hits_max = getattr(API.Player, "HitsMax", 100)
         mana = getattr(API.Player, "Mana", 100)
@@ -151,7 +151,7 @@ class Role_Mage(RoleBase):
             API.CastSpell('Cure')
             if API.WaitForTarget(timeout=2.0):
                 API.TargetSelf()
-            SetTimer('mageHealTimer', 2.0)
+            Utils.SetTimer('mageHealTimer', 2.0)
             return True
     
         if hits < (hits_max * 0.70):
@@ -160,45 +160,45 @@ class Role_Mage(RoleBase):
                 API.CastSpell('Greater Heal')
                 if API.WaitForTarget(timeout=2.2):
                     API.TargetSelf()
-                SetTimer('mageHealTimer', 2.2)
+                Utils.SetTimer('mageHealTimer', 2.2)
                 return True
             elif spirit_speak >= 50.0 and mana >= 10:
                 API.CancelTarget()
                 API.CastSpell('Spirit Speak')
-                SetTimer('mageHealTimer', 2.5)
+                Utils.SetTimer('mageHealTimer', 2.5)
                 return True
     
-        if spellweaving >= 50.0 and hits < (hits_max * 0.90) and mana >= 24 and CheckTimer('giftOfRenewalTimer'):
+        if spellweaving >= 50.0 and hits < (hits_max * 0.90) and mana >= 24 and Utils.CheckTimer('giftOfRenewalTimer'):
             API.CancelTarget()
             API.CastSpell('Gift of Renewal')
             if API.WaitForTarget(timeout=2.0):
                 API.TargetSelf()
-            SetTimer('giftOfRenewalTimer', 30.0)
-            SetTimer('mageHealTimer', 1.8)
+            Utils.SetTimer('giftOfRenewalTimer', 30.0)
+            Utils.SetTimer('mageHealTimer', 1.8)
             return True
     
         return False
 
     def IsMage():
         return (
-            GetSkill('Magery') >= 80.0
+            Utils.GetSkill('Magery') >= 80.0
             and GetEvalIntelSkill() >= 80.0
-            and GetSkill('Necromancy') >= 80.0
-            and GetSkill('Spirit Speak') >= 80.0
-            and GetSkill('Meditation') >= 80.0
-            and GetSkill('Resisting Spells') >= 80.0
+            and Utils.GetSkill('Necromancy') >= 80.0
+            and Utils.GetSkill('Spirit Speak') >= 80.0
+            and Utils.GetSkill('Meditation') >= 80.0
+            and Utils.GetSkill('Resisting Spells') >= 80.0
         )
 
     def IsDiscordMage():
         has_bard_debuff = (
-            GetSkill('Discordance') >= 100.0
-            or GetSkill('Peacemaking') >= 100.0
+            Utils.GetSkill('Discordance') >= 100.0
+            or Utils.GetSkill('Peacemaking') >= 100.0
         )
         return (
-            GetSkill('Magery') >= 80.0
+            Utils.GetSkill('Magery') >= 80.0
             and GetEvalIntelSkill() >= 80.0
-            and GetSkill('Spirit Speak') >= 80.0
-            and GetSkill('Musicianship') >= 80.0
+            and Utils.GetSkill('Spirit Speak') >= 80.0
+            and Utils.GetSkill('Musicianship') >= 80.0
             and has_bard_debuff
         )
 

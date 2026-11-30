@@ -1,4 +1,13 @@
 from _Roles.Role_Miner import Role_Miner
+from _Roles.Role_Blacksmith import Role_Blacksmith
+from _Roles.Role_Mage import Role_Mage
+from _Roles.Role_Knight import Role_Knight
+from _Roles.Role_ArcherTamer import Role_ArcherTamer
+from _Roles.Role_DiscordMage import Role_DiscordMage
+from _Roles.Role_Cook import Role_Cook
+from _Roles.Role_Bowyer import Role_Bowyer
+from _Roles.Role_RailWalker import Role_RailWalker
+from _Roles.Role_Miner import Role_Miner  # Placeholder for others
 
 class RoleFactory:
     @staticmethod
@@ -6,21 +15,19 @@ class RoleFactory:
         """
         Factory method to return the appropriate Role object.
         """
-        # Mapping roles to their classes. 
-        # Most are placeholders (returning Role_Miner) until the specific logic is extracted.
-        
         roles = {
-            "Archer Tamer": Role_Miner,
-            "Knight": Role_Miner,
-            "Mage": Role_Miner,
-            "Discord Mage": Role_Miner,
+            "Archer Tamer": Role_ArcherTamer,
+            "Knight": Role_Knight,
+            "Mage": Role_Mage,
+            "Discord Mage": Role_DiscordMage,
             "Wraith Tamer": Role_Miner,
             "Miner": Role_Miner,
             "Lumberjack": Role_Miner,
-            "Blacksmith": Role_Miner,
-            "Bowyer": Role_Miner,
+            "Blacksmith": Role_Blacksmith,
+            "Bowyer": Role_Bowyer,
             "Treasure Hunter": Role_Miner,
-            "Cook": Role_Miner
+            "Cook": Role_Cook,
+            "RailWalker": Role_RailWalker
         }
 
         if role_name in roles:
