@@ -1,190 +1,218 @@
-from _Roles.Role_Base import RoleBase
-import _Utils.Utils as Utils
-import _Data.Data_Minable as Data_Minable
-import API
 import os
 
-FACETS = {0: "felucca", 1: "trammel", 2: "ilshenar", 3: "malas", 4: "tokuno", 5: "termur"}
+from _Roles.Role_Base import RoleBase
+from _Data.Data_Items import FACETS
+import _Utils.Utils as Utils
+
 
 class Role_RailWalker(RoleBase):
+    """
+    Rail Walker -- walks pre-saved waypoint "rails" for whatever facet the character is on.
+
+    Waypoint data is stored in ONE .txt file per facet inside the _Rail/ folder:
+        _Rail/rail_felucca.txt
+        _Rail/rail_trammel.txt
+        _Rail/rail_ilshenar.txt
+        _Rail/rail_malas.txt
+        _Rail/rail_tokuno.txt
+        _Rail/rail_termur.txt
+
+    FILE FORMAT (plain text, easy to edit by hand):
+        # a line starting with # is a comment
+        [Area Name]      <- starts a new NAMED rail (a route walked in order)
+        X,Y              <- one waypoint per line (integers; negatives allowed)
+        X,Y
+
+    A single facet file can hold MANY named rails. UO stores dungeons on the far side of
+    the SAME map.mul as their surface world, so you cannot tell "Britain" from "Despise"
+    by map id alone -- each route gets its own [Area] name instead. When the character is
+    within DETECT_RANGE of a waypoint we pick the rail whose waypoints are nearest and walk
+    them in order.
+
+    Movement reuses the shared Utils.RunToTile() helper, so it paths exactly like your
+    Miner/Mage/Knight do (TazUO client pathfinder with built-in stuck recovery).
+    """
+
+    # --- tuning knobs ------------------------------------------------- #
+    DETECT_RANGE = 500     # tiles; only grab a rail if a waypoint is this close
+    ARRIVE_RADIUS = 2      # tiles (Chebyshev); within this of a WP counts as arrived
+    WP_TIMEOUT_TICKS = 75  # ~15s; skip a waypoint we cannot reach after this long
+    LOOP_RAIL = False      # True = restart the rail from WP#0 when it ends; False = stop
+
     def __init__(self, api):
         super().__init__(api)
         self.name = "RailWalker"
-        # State Variables
-        self.mining_state = "STATE_IDLE"
-        self.saved_mining_spot = None
-        self.current_mining_rune_index = 1
-        self.current_mining_spot_label = ""
-        self.no_ore_tile_cache = set()
-        self.non_mineable_tile_cache = set()
-        self.target_failover_cache = set()
-        
-        # Rail Walking State
-        self.allFacetAreas = {}
-        self.activeWaypoints = []
-        self.activeAreaName = ""
-        self.currentWaypointIndex = -1
-        self.WAYPOINT_DETECT_RANGE = 500
-        self.stuckPosCounter = 0
-        self.last_map = -1
 
+        # Waypoint data for the current facet: {area_name: [ {"X":..,"Y":..}, ... ]}
+        self.facet_areas = {}
+        self.facet_name = ""
+
+        # The rail we are currently walking.
+        self.active_area = ""
+        self.active_waypoints = []
+        self.wp_index = -1
+
+        # Loop / state tracking.
+        self.last_map = -1          # forces a load on the very first tick
+        self._wp_wait = 0           # ticks spent waiting on the current waypoint
+
+    # ------------------------------------------------------------------ #
+    #  Lifecycle
+    # ------------------------------------------------------------------ #
     def on_start(self):
-        print("[RailWalker] Starting operations...")
-
-    def _GetRobustMap(self):
-        try:
-            m = self.api.GetMap()
-            if m == 0:
-                p_map = getattr(self.api.Player, "Map", 0)
-                if p_map != 0: return p_map
-                p_facet = getattr(self.api.Player, "Facet", 0)
-                if p_facet != 0: return p_facet
-            return m
-        except:
-            try:
-                return self.api.GetMap()
-            except:
-                return 0
+        print("[RailWalker] Starting rail walker...")
+        self.api.SysMsg("Rail Walker: ON. Waiting for facet...", 65)
 
     def main_loop(self):
-        current_map = self._GetRobustMap()
+        if not self.api.Player:
+            return
+
+        current_map = self.api.GetMap()
+
+        # (Re)load waypoint data whenever the character changes facet.
         if current_map != self.last_map:
-            self.api.SysMsg(f"Rail Walker: Map change detected ({self.last_map} -> {current_map}). Reloading waypoints...", 65)
-            self.LoadFacetWaypoints()
+            self._on_facet_change(current_map)
             self.last_map = current_map
-        
+
         self.HandleRailWalking()
 
-    def HandleRailWalking(self):
-    
-        if not self.allFacetAreas:
-            return False
-    
-        if self.currentWaypointIndex == -1 or not self.activeWaypoints:
-            matchedArea, matchedList, matchedIdx = self.FindNearbyAreaAndWaypoint(max_range=self.WAYPOINT_DETECT_RANGE)
-            if matchedIdx != -1:
-                self.activeAreaName = matchedArea
-                self.activeWaypoints = matchedList
-                self.currentWaypointIndex = matchedIdx
-                self.api.SysMsg(f"Rail Walker: Triggered '{self.activeAreaName}' at WP #{self.currentWaypointIndex + 1}/{len(self.activeWaypoints)}!", 65)
-            else:
-                return False
-    
-        if self.currentWaypointIndex >= len(self.activeWaypoints):
-            self.activeWaypoints = []
-            self.activeAreaName = ""
-            self.currentWaypointIndex = -1
-            return False
-    
-        targetWp = self.activeWaypoints[self.currentWaypointIndex]
-        isLast = (self.currentWaypointIndex == len(self.activeWaypoints) - 1)
-        isHome = self.IsHomeArea(self.activeAreaName)
-    
-        if self.HasArrivedAtWaypoint(targetWp['X'], targetWp['Y'], isLastWaypoint=isLast, isHomeRoute=isHome):
-            self.currentWaypointIndex += 1
-            if self.currentWaypointIndex >= len(self.activeWaypoints):
-                self.activeWaypoints = []
-                self.activeAreaName = ""
-                self.currentWaypointIndex = -1
-                return False
-            return True
-    
-        self.api.RunToTile(targetWp['X'], targetWp['Y'])
-        return True
-    
+    def _on_facet_change(self, map_val):
+        self.facet_name = FACETS.get(map_val, "unknown")
+        # A facet change voids any in-progress rail.
+        self.active_area = ""
+        self.active_waypoints = []
+        self.wp_index = -1
+        self._wp_wait = 0
 
-    def LoadFacetWaypoints(self):
-        map_val = self._GetRobustMap()
-        facet_name = FACETS.get(map_val, "unknown")
-    
-        if facet_name == "unknown":
-            self.api.SysMsg("Rail Walker: Unknown facet detected. Rail walking standby.", 33)
+        if self.facet_name == "unknown":
+            self.api.SysMsg("Rail Walker: Unknown facet, standing by.", 33)
+            self.facet_areas = {}
             return
-    
-        filename = f"Rail_{facet_name}.txt"
-        candidate_paths = [
-            os.path.join("_Rail", filename),
-            os.path.join("LegionScripts", "_Rail", filename),
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "_Rail", filename)
-        ]
-    
-        resolved_path = None
-        for p in candidate_paths:
-            if os.path.exists(p):
-                resolved_path = p
-                break
-    
-        if resolved_path:
-            try:
-                new_areas = {}
-                current_area = None
-                with open(resolved_path, 'r') as f:
-                    for line in f:
-                        line = line.strip()
-                        if not line: continue
-                        if line.startswith('[') and line.endswith(']'):
-                            current_area = line[1:-1]
-                            new_areas[current_area] = []
-                        elif current_area:
-                            num_str = line
-                            if len(num_str) >= 6:
-                                x = int(num_str[:5])
-                                y = int(num_str[5:])
-                                new_areas[current_area].append({'X': x, 'Y': y})
-                
-                if new_areas:
-                    self.allFacetAreas = new_areas
-                    self.activeWaypoints = []
-                    self.activeAreaName = ""
-                    self.currentWaypointIndex = -1
-                    area_names = ", ".join(list(self.allFacetAreas.keys()))
-                    self.api.SysMsg(f"Rail Walker: Loaded {len(self.allFacetAreas)} area sets [{area_names}] from {resolved_path}.", 65)
-            except Exception as e:
-                self.api.SysMsg(f"Rail Walker Error loading {resolved_path}: {str(e)}", 33)
-        else:
-            self.api.SysMsg(f"Rail Walker: File {filename} not found. Rail walking standby.", 33)
 
-    def FindNearbyAreaAndWaypoint(self, max_range=None, preferred_keyword=None):
-        if max_range is None:
-            max_range = self.WAYPOINT_DETECT_RANGE
-        best_area = None
-        best_list = None
-        best_idx = -1
-        best_dist = max_range + 1
-    
-        for area_name, wp_list in self.allFacetAreas.items():
-            if not wp_list:
-                continue
-            if preferred_keyword and preferred_keyword.lower() not in area_name.lower():
-                continue
-            for idx, wp in enumerate(wp_list):
-                dist = self.api.Distance(self.api.Player.X, self.api.Player.Y, wp['X'], wp['Y'])
+        self.facet_areas = self.LoadFacetWaypoints(self.facet_name)
+        names = ", ".join(self.facet_areas.keys()) if self.facet_areas else "(none)"
+        self.api.SysMsg(
+            f"Rail Walker: On [{self.facet_name}]. {len(self.facet_areas)} rail(s): {names}", 65
+        )
+
+    # ------------------------------------------------------------------ #
+    #  Data loading / parsing
+    # ------------------------------------------------------------------ #
+    def _rail_file_path(self, facet_name):
+        """On-disk path for a facet's rail file; tries lowercase then the legacy capital name."""
+        base = os.path.dirname(os.path.abspath(__file__))          # .../_Roles
+        rail_dir = os.path.join(os.path.dirname(base), "_Rail")     # .../_Rail
+        primary = f"rail_{facet_name.lower()}.txt"
+        for name in (primary, f"Rail_{facet_name}.txt"):
+            path = os.path.join(rail_dir, name)
+            if os.path.exists(path):
+                return path
+        return os.path.join(rail_dir, primary)
+
+    def LoadFacetWaypoints(self, facet_name):
+        """Parse the facet's rail file into {area: [ {"X":..,"Y":..}, ... ]}."""
+        areas = {}
+        path = self._rail_file_path(facet_name)
+
+        if not os.path.exists(path):
+            self.api.SysMsg(f"Rail Walker: No rail file for [{facet_name}] -> {path}", 33)
+            return areas
+
+        current_area = None
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for raw in f:
+                    line = raw.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    if line.startswith("[") and line.endswith("]"):
+                        current_area = line[1:-1].strip()
+                        areas.setdefault(current_area, [])
+                        continue
+                    if current_area is None:
+                        continue  # stray waypoints before any [Area] header -> ignore
+                    x, y = self._parse_waypoint(line)
+                    if x is not None:
+                        areas[current_area].append({"X": x, "Y": y})
+        except Exception as e:
+            self.api.SysMsg(f"Rail Walker: Error reading {path}: {e}", 33)
+
+        return {k: v for k, v in areas.items() if v}   # drop empty rails
+
+    @staticmethod
+    def _parse_waypoint(line):
+        """Parse 'X,Y' (also accepts ';' and an inline '# comment') -> (x, y) or (None, None)."""
+        line = line.split("#", 1)[0].strip()
+        parts = [p.strip() for p in line.replace(";", ",").split(",")]
+        if len(parts) < 2:
+            return None, None
+        try:
+            return int(float(parts[0])), int(float(parts[1]))
+        except ValueError:
+            return None, None
+
+    # ------------------------------------------------------------------ #
+    #  Rail selection + walking
+    # ------------------------------------------------------------------ #
+    def HandleRailWalking(self):
+        if not self.facet_areas:
+            return
+
+        # Pick a rail to walk when we have no active one.
+        if self.wp_index == -1 or not self.active_waypoints:
+            area, wps, idx = self._find_nearest_rail(self.DETECT_RANGE)
+            if idx != -1:
+                self.active_area = area
+                self.active_waypoints = wps
+                self.wp_index = idx
+                self._wp_wait = 0
+                self.api.SysMsg(f"Rail Walker: Walking [{area}] from WP #{idx + 1}/{len(wps)}", 65)
+            return
+
+        # Reached the end of this rail.
+        if self.wp_index >= len(self.active_waypoints):
+            if self.LOOP_RAIL and self.active_area:
+                self.api.SysMsg(f"Rail Walker: Looping [{self.active_area}] from start.", 48)
+                self.wp_index = 0
+                self._wp_wait = 0
+            else:
+                self.api.SysMsg(f"Rail Walker: Finished rail [{self.active_area}].", 48)
+                self.active_area = ""
+                self.active_waypoints = []
+                self.wp_index = -1
+            return
+
+        target = self.active_waypoints[self.wp_index]
+        tx, ty = int(target["X"]), int(target["Y"])
+        px, py = self.api.Player.X, self.api.Player.Y
+
+        # Arrived at this waypoint? Advance.
+        if Utils.Distance(px, py, tx, ty) <= self.ARRIVE_RADIUS:
+            self.wp_index += 1
+            self._wp_wait = 0
+            return
+
+        # Move toward it (RunToTile handles pathing + stuck recovery internally).
+        Utils.RunToTile(tx, ty)
+
+        # Give up on an unreachable waypoint after a while and skip to the next.
+        self._wp_wait += 1
+        if self._wp_wait >= self.WP_TIMEOUT_TICKS:
+            self.api.SysMsg(
+                f"Rail Walker: Could not reach WP #{self.wp_index + 1} ({tx},{ty}); skipping.", 33
+            )
+            self.wp_index += 1
+            self._wp_wait = 0
+
+    def _find_nearest_rail(self, max_range):
+        """Return (area, waypoint_list, nearest_index) for the closest rail within max_range."""
+        px, py = self.api.Player.X, self.api.Player.Y
+        best_area, best_list, best_idx, best_dist = None, None, -1, max_range + 1
+
+        for area, wps in self.facet_areas.items():
+            for idx, wp in enumerate(wps):
+                dist = Utils.Distance(px, py, int(wp["X"]), int(wp["Y"]))
                 if dist <= max_range and dist < best_dist:
-                    best_dist = dist
-                    best_area = area_name
-                    best_list = wp_list
-                    best_idx = idx
-    
+                    best_area, best_list, best_idx, best_dist = area, wps, idx, dist
+
         return best_area, best_list, best_idx
-
-    def IsHomeArea(self, areaName):
-        return "bleu" in areaName.lower()
-
-    def HasArrivedAtWaypoint(self, targetX, targetY, isLastWaypoint, isHomeRoute):
-        distX = abs(self.api.Player.X - targetX)
-        distY = abs(self.api.Player.Y - targetY)
-    
-        if distX == 0 and distY == 0:
-            return True
-    
-        if isHomeRoute and not isLastWaypoint and distX <= 1 and distY <= 1:
-            return True
-    
-        map_val = self._GetRobustMap()
-        if map_val == 0 and distX <= 1 and distY <= 1:
-            if self.stuckPosCounter >= 2:
-                self.api.SysMsg("Rail Walker (Felucca): Waypoint tile occupied! Proceeding from 3x3 position.", 48)
-                return True
-    
-        return False
-

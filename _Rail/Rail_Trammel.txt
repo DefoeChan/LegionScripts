@@ -1,6 +1,25 @@
-[Trammel City]
-108941100
-108941200
+# =============================================================
+#  TRAMMEL  (map id 1)  --  DUMMY waypoint data. REPLACE with yours.
+# ------------------------------------------------------------
+#  FORMAT:
+#    [Area Name]   starts a new NAMED rail (a route walked in order)
+#    X,Y           one waypoint per line (integers; negatives allowed)
+#    #             comment
+#
+#  A facet file can hold MANY rails. UO stores dungeons on the far
+#  side of the SAME map as their surface world, so name each route
+#  separately (e.g. village vs dungeon). The walker picks the rail
+#  whose waypoints are nearest to your character and walks them in
+#  order, then stops (set LOOP_RAIL=True in Role_RailWalker to repeat).
+# =============================================================
 
-[Trammel Dungeon]
-109005000
+[Trammel - Britain]
+1072,1009
+1080,1015
+1090,1020
+
+[Trammel - Despise]
+3000,3000
+3010,3000
+3020,3000
+
