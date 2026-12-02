@@ -1,120 +1,170 @@
+import time
+
 from _Roles.Role_Base import RoleBase
-import _Utils.Utils as Utils
+from _Roles.Role_RailWalker import Role_RailWalker
 from _Data.Data_Config import chivHealCooldownSec
-import _Data.Data_Minable as Data_Minable
+from _Data.Data_Items import (
+    WEAPON_DB, bowIDs, crossbowIDs, shieldIDs,
+    arrowItemID, boltItemID
+)
+import _Utils.Utils as Utils
+
 
 class Role_Knight(RoleBase):
     def __init__(self, api):
         super().__init__(api)
         self.name = "Knight"
-        # State Variables
-        self.mining_state = "STATE_IDLE"
-        self.saved_mining_spot = None
-        self.current_mining_rune_index = 1
-        self.current_mining_spot_label = ""
-        self.no_ore_tile_cache = set()
-        self.non_mineable_tile_cache = set()
-        self.target_failover_cache = set()
+
+        # Combat state
+        self.lastTargetSerial = 0
+        self.lastTargetPos = None
+        self.chaseStartTime = 0.0
+        self.wasInCombat = False
+
+        # Rail walking (delegated to Role_RailWalker)
+        self.rail_walker = Role_RailWalker(api)
+
+        # Attributes expected by Utils.HandleCombatOverweightRecall via hasattr()
+        self.activeWaypoints = []
+        self.activeAreaName = ""
+        self.currentWaypointIndex = -1
+        self.combatWaitingAtHome = False
 
     def on_start(self):
         print("[Knight] Starting operations...")
+        self.api.SysMsg("Knight: Combat + Rail Walking active.", 33)
 
+    # ------------------------------------------------------------------ #
+    #  Main Loop
+    # ------------------------------------------------------------------ #
     def main_loop(self):
-        # Logic to be extracted
-        pass
+        if not self.api.Player or self.api.Player.IsDead:
+            return
 
-    def HandleChivalryHealing():
+        # 1. Chivalry / Healing (always available, even out of combat)
+        self.HandleChivalryHealing()
+        Utils.HandleHealing()
+
+        # 2. Overweight recall check – if we recall home, skip this tick
+        if Utils.HandleCombatOverweightRecall(self):
+            self.api.Pause(0.5)
+            return
+
+        # 3. Combat vs. Rail Walking
+        mobs = Utils.GetAggressiveMobs()
+        if len(mobs) > 0 or not Utils.CheckTimer('lootWaitTimer'):
+            if not self.wasInCombat:
+                self.wasInCombat = True
+                self.api.SysMsg('Knight: Combat engaged!', 33)
+            self.HandleWeaponCombat()
+        else:
+            if self.wasInCombat:
+                self.wasInCombat = False
+                self.api.Pause(2.0)
+            # No mobs – walk the rail
+            self.rail_walker.main_loop()
+
+    # ------------------------------------------------------------------ #
+    #  Chivalry Healing
+    # ------------------------------------------------------------------ #
+    def HandleChivalryHealing(self):
         if Utils.GetSkill('Chivalry') < 30.0 or not Utils.CheckTimer('chivHealTimer'):
             return False
-    
-        if API.Player.IsPoisoned and API.Player.Mana >= 10:
-            API.CancelTarget()
-            API.CastSpell('Cleanse by Fire')
-            if API.WaitForTarget(timeout=2.0):
-                API.TargetSelf()
+
+        if self.api.Player.IsPoisoned and self.api.Player.Mana >= 10:
+            self.api.CancelTarget()
+            self.api.CastSpell('Cleanse by Fire')
+            if self.api.WaitForTarget(timeout=2.0):
+                self.api.TargetSelf()
                 Utils.SetTimer('chivHealTimer', chivHealCooldownSec)
-                API.Pause(0.35)
+                self.api.Pause(0.35)
                 return True
-    
+
         healingSkill = Utils.GetSkill('Healing')
-        hits_max = getattr(API.Player, "HitsMax", 100)
+        hits_max = getattr(self.api.Player, "HitsMax", 100)
         # Use Close Wounds at <= 70% HP if using bandages, or <= 85% HP if relying purely on Chivalry
         healThreshold = (hits_max * 0.70) if healingSkill >= 30.0 else (hits_max * 0.85)
-    
-        if API.Player.Hits < healThreshold and API.Player.Mana >= 10:
-            API.CancelTarget()
-            API.CastSpell('Close Wounds')
-            if API.WaitForTarget(timeout=2.0):
-                API.TargetSelf()
+
+        if self.api.Player.Hits < healThreshold and self.api.Player.Mana >= 10:
+            self.api.CancelTarget()
+            self.api.CastSpell('Close Wounds')
+            if self.api.WaitForTarget(timeout=2.0):
+                self.api.TargetSelf()
                 Utils.SetTimer('chivHealTimer', chivHealCooldownSec)
-                API.Pause(0.35)
+                self.api.Pause(0.35)
                 return True
-    
+
         return False
 
-    def HandleWeaponCombat():
-    
-        CheckAndSwitchWeapons()
-    
+    # ------------------------------------------------------------------ #
+    #  Weapon Combat
+    # ------------------------------------------------------------------ #
+    def HandleWeaponCombat(self):
+        self.CheckAndSwitchWeapons()
+
         mobs = Utils.GetAggressiveMobs()
-        if IsWaitingForLoot(mobs):
+        if Utils.IsWaitingForLoot(mobs):
             return
-    
+
         if not mobs:
             return
-    
-        hits_max = getattr(API.Player, "HitsMax", 100)
-        if API.Player.Hits < (hits_max * 0.80):
-            HandleChivalryHealing()
+
+        hits_max = getattr(self.api.Player, "HitsMax", 100)
+        if self.api.Player.Hits < (hits_max * 0.80):
+            self.HandleChivalryHealing()
             Utils.HandleHealing()
-    
+
         closeMobs = [m for m in mobs if m.Distance <= 2]
         targetToAttack = min(closeMobs, key=lambda m: getattr(m, "Hits", 100)) if closeMobs else min(mobs, key=lambda m: m.Distance)
-    
-        equippedWeapon = GetEquippedWeapon()
+
+        equippedWeapon = self.GetEquippedWeapon()
         hasBowEquipped = equippedWeapon and (equippedWeapon.Graphic in bowIDs or equippedWeapon.Graphic in crossbowIDs)
         isArchery = Utils.GetSkill('Archery') >= 30.0 and hasBowEquipped
-    
-        if lastTargetSerial != targetToAttack.Serial:
-            lastTargetSerial = targetToAttack.Serial
-            lastTargetPos = (targetToAttack.X, targetToAttack.Y)
-            chaseStartTime = time.time()
+
+        # Chase / target tracking
+        if self.lastTargetSerial != targetToAttack.Serial:
+            self.lastTargetSerial = targetToAttack.Serial
+            self.lastTargetPos = (targetToAttack.X, targetToAttack.Y)
+            self.chaseStartTime = time.time()
         else:
-            lastTargetPos = (targetToAttack.X, targetToAttack.Y)
+            self.lastTargetPos = (targetToAttack.X, targetToAttack.Y)
             if not isArchery and targetToAttack.Distance > 1:
-                if time.time() - chaseStartTime > 10.0:
-                    tempIgnore[targetToAttack.Serial] = time.time() + 15.0
-                    lastTargetSerial = 0
+                if time.time() - self.chaseStartTime > 10.0:
+                    Utils.tempIgnore[targetToAttack.Serial] = time.time() + 15.0
+                    self.lastTargetSerial = 0
                     return
             else:
-                chaseStartTime = time.time()
-    
-        TryHonorFullHealthTarget(targetToAttack)
-        SetWarModeSafe(True)
-        API.Attack(targetToAttack.Serial)
-        HandleSpellsAndAbilities(targetToAttack)
-    
+                self.chaseStartTime = time.time()
+
+        Utils.TryHonorFullHealthTarget(targetToAttack)
+        Utils.SetWarModeSafe(True)
+        self.api.Attack(targetToAttack.Serial)
+        Utils.HandleSpellsAndAbilities(targetToAttack)
+
         if not isArchery and targetToAttack.Distance > 1:
             Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
 
-    def ManageShieldUsage():
-        shield = GetEquippedShield()
+    # ------------------------------------------------------------------ #
+    #  Weapon / Shield Management
+    # ------------------------------------------------------------------ #
+    def ManageShieldUsage(self):
+        shield = self.GetEquippedShield()
         bushidoVal = Utils.GetSkill('Bushido')
         parryVal = Utils.GetSkill('Parry')
         if bushidoVal >= 50.0 and parryVal >= 50.0:
             if shield:
-                UnEquipItemSafe(shield.Serial)
-                API.Pause(0.5)
+                Utils.UnEquipItemSafe(shield.Serial)
+                self.api.Pause(0.5)
         elif parryVal > 30.0 and bushidoVal < 50.0:
             if not shield:
                 bp = Utils.GetBackpack()
                 for item in Utils.GetAllContainerItems(bp):
                     if item.Graphic in shieldIDs:
-                        EquipItemSafe(item.Serial)
-                        API.Pause(0.6)
+                        Utils.EquipItemSafe(item.Serial)
+                        self.api.Pause(0.6)
                         return
 
-    def GetHighestMeleeSkill():
+    def GetHighestMeleeSkill(self):
         skills = {
             'Swordsmanship': Utils.GetSkill('Swordsmanship'),
             'Fencing': Utils.GetSkill('Fencing'),
@@ -123,17 +173,17 @@ class Role_Knight(RoleBase):
         highestSkill = max(skills, key=skills.get)
         return highestSkill, skills[highestSkill]
 
-    def FindBestMeleeWeapon(skillName, useTwoHanded, isBoss):
+    def FindBestMeleeWeapon(self, skillName, useTwoHanded, isBoss):
         bp = Utils.GetBackpack()
         db = WEAPON_DB.get(skillName, WEAPON_DB['Swordsmanship'])
         primaryCategory = '2H_Single' if (useTwoHanded and isBoss) else '2H_Whirlwind' if useTwoHanded else '1H_Single' if isBoss else '1H_Whirlwind'
         secondaryCategory = '2H_Single' if useTwoHanded else '1H_Single'
-    
+
         primaryIDs = db.get(primaryCategory, [])
         secondaryIDs = db.get(secondaryCategory, [])
-    
+
         items = Utils.GetAllContainerItems(bp)
-    
+
         for item in items:
             if item.Graphic in primaryIDs: return item
         for item in items:
@@ -144,57 +194,57 @@ class Role_Knight(RoleBase):
             if item.Graphic in allSkillIDs: return item
         return None
 
-    def CheckAndSwitchWeapons():
+    def CheckAndSwitchWeapons(self):
         if not Utils.CheckTimer('weaponSwapTimer'): return
-        equippedWeapon = GetEquippedWeapon()
+        equippedWeapon = self.GetEquippedWeapon()
         bp = Utils.GetBackpack()
         arrows = Utils.CountTypeInContainer(arrowItemID, bp)
         bolts = Utils.CountTypeInContainer(boltItemID, bp)
         archerySkill = Utils.GetSkill('Archery')
-    
+
         if archerySkill >= 30.0 and (not equippedWeapon or equippedWeapon.Graphic in bowIDs or equippedWeapon.Graphic in crossbowIDs):
             if not equippedWeapon:
                 items = Utils.GetAllContainerItems(bp)
                 for item in items:
                     if item.Graphic in bowIDs and arrows > 0:
                         Utils.SetTimer('weaponSwapTimer', 3.0)
-                        EquipItemSafe(item.Serial)
-                        API.Pause(0.6)
+                        Utils.EquipItemSafe(item.Serial)
+                        self.api.Pause(0.6)
                         return
                     elif item.Graphic in crossbowIDs and bolts > 0:
                         Utils.SetTimer('weaponSwapTimer', 3.0)
-                        EquipItemSafe(item.Serial)
-                        API.Pause(0.6)
+                        Utils.EquipItemSafe(item.Serial)
+                        self.api.Pause(0.6)
                         return
-    
-        highestSkillName, highestSkillVal = GetHighestMeleeSkill()
+
+        highestSkillName, highestSkillVal = self.GetHighestMeleeSkill()
         if equippedWeapon and highestSkillVal >= 30.0:
-            ManageShieldUsage()
+            self.ManageShieldUsage()
             return
-    
+
         if not equippedWeapon and highestSkillVal >= 30.0:
-            targetWeapon = FindBestMeleeWeapon(highestSkillName, False, IsBossPresent())
+            targetWeapon = self.FindBestMeleeWeapon(highestSkillName, False, Utils.IsBossPresent())
             if targetWeapon:
                 Utils.SetTimer('weaponSwapTimer', 3.5)
-                SetWarModeSafe(False)
-                API.Pause(0.15)
-                EquipItemSafe(targetWeapon.Serial)
-                API.Pause(0.6)
-                ManageShieldUsage()
+                Utils.SetWarModeSafe(False)
+                self.api.Pause(0.15)
+                Utils.EquipItemSafe(targetWeapon.Serial)
+                self.api.Pause(0.6)
+                self.ManageShieldUsage()
 
-    def GetEquippedWeapon():
+    def GetEquippedWeapon(self):
         rightHand = Utils.FindLayerItem("RightHand")
         if rightHand and rightHand.Graphic not in shieldIDs: return rightHand
         leftHand = Utils.FindLayerItem("LeftHand")
         if leftHand and leftHand.Graphic not in shieldIDs: return leftHand
         return None
 
-    def GetEquippedShield():
+    def GetEquippedShield(self):
         leftHand = Utils.FindLayerItem("LeftHand")
         if leftHand and leftHand.Graphic in shieldIDs: return leftHand
         return None
 
-    def HasWeaponSkillAbove30():
+    def HasWeaponSkillAbove30(self):
         for skill in ['Archery', 'Swordsmanship', 'Mace Fighting', 'Fencing']:
             if Utils.GetSkill(skill) >= 30.0: return True
         return False

@@ -61,7 +61,7 @@ class Role_Mage(RoleBase):
             lastTargetPos = (targetToAttack.X, targetToAttack.Y)
             if targetToAttack.Distance > 10:
                 if time.time() - chaseStartTime > 10.0:
-                    tempIgnore[targetToAttack.Serial] = time.time() + 15.0
+                    Utils.tempIgnore[targetToAttack.Serial] = time.time() + 15.0
                     lastTargetSerial = 0
                     return
             else:
