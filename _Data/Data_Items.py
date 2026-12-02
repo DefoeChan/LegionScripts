@@ -16,7 +16,7 @@ goldBagSerial = 0x400F9448           # Dedicated bag for unloading gold coins (0
 oreBagSerial = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
 forgeSerial = 0x00000000             # Set specific Forge serial, or leave 0x00000000 to auto-detect nearby forge
 pickaxeSupplyBagSerial = 0x400DA706
-penSupplyBagSerial = 0x400F9449      # Dedicated bag for crafted Scribe's Pens
+penSupplyBagSerial = 0x40A9FA04      # Dedicated bag for crafted Scribe's Pens
 smithHammerBagSerial = 0x40961EE5    # Dedicated bag for crafted Tongs / Blacksmithy tools
 sewingKitBagSerial = 0x40961EE6      # Dedicated bag for crafted Sewing Kits
 fletchingToolBagSerial = 0x409F795C  # Dedicated bag for crafted Fletcher's Tools
@@ -41,7 +41,8 @@ tinkeringGumpID = 0x38920ABD
 tinkerToolGumpButton = 23
 drawKnifeGumpButton = 37
 sewingKitGumpButton = 44
-tongsGumpButton = 86
+tongsCategoryButton = 8        # "Tools" category on main Tinkering menu
+tongsGumpButton = 86           # Tongs within Tools sub-menu
 pickaxeGumpButton = 114
 fletchingToolGumpButton = 142
 scribePenGumpButton = 156
@@ -80,4 +81,32 @@ FACETS = {
     3: "Malas",
     4: "Tokuno",
     5: "TerMur"
+}
+
+# === Combat / Weapon Data (Knight, Archer Tamer) ===
+arrowItemID = 0x0F3F
+boltItemID = 0x1BFB
+bowIDs = [0x13B2, 0x26C2]
+crossbowIDs = [0x0F4F, 0x13FD, 0x26C3]
+shieldIDs = [0x1B72, 0x1B73, 0x1B74, 0x1B76, 0x1B7B, 0x1B7A, 0x1B78, 0x1B79, 0x1B71, 0x1B75]
+
+WEAPON_DB = {
+    'Swordsmanship': {
+        '1H_Whirlwind': [0x2D2D, 0x27A4, 0x2D27, 0x257E],
+        '1H_Single':    [0x0F45, 0x0E89, 0x13FF, 0x13F6, 0x257E, 0x13B9, 0x0F5E],
+        '2H_Whirlwind': [0x143E, 0x0F4D, 0x0F4B, 0x26BA],
+        '2H_Single':    [0x27A9, 0x13B9]
+    },
+    'Mace Fighting': {
+        '1H_Whirlwind': [0x13B0, 0x0E86],
+        '1H_Single':    [0x1406, 0x0F5C, 0x13B4, 0x13B0, 0x0E86, 0x0E85, 0x27A6, 0x0E89, 0x13E3, 0x143B],
+        '2H_Whirlwind': [0x1439, 0x0DF0],
+        '2H_Single':    [0x27A6, 0x1438]
+    },
+    'Fencing': {
+        '1H_Whirlwind': [0x0E8D, 0x0E8E],
+        '1H_Single':    [0x0F62, 0x1401, 0x2D2F, 0x0F51, 0x1405],
+        '2H_Whirlwind': [0x27A8, 0x27A7],
+        '2H_Single':    [0x0F63, 0x1403]
+    }
 }

@@ -8,12 +8,21 @@ from _Data.Data_Config import (
     WAYPOINT_DETECT_RANGE, MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST,
     ENABLE_HUNTING_RUNEBOOK_RECALL, HOME_DEST_X, HOME_DEST_Y, HOME_DEST_Z,
     PICKAXE_STOCK_TARGET, PEN_STOCK_TARGET, TONGS_STOCK_TARGET,
-    SEWING_KIT_STOCK_TARGET, FLETCHING_TOOL_STOCK_TARGET, DRAW_KNIFE_STOCK_TARGET
+    SEWING_KIT_STOCK_TARGET, FLETCHING_TOOL_STOCK_TARGET, DRAW_KNIFE_STOCK_TARGET,
+    bandageCooldownSec, bushidoSpellCooldownSec, lootDelaySec
 )
 from _Data.Data_Minable import rareMiningGemIDs
 
 api = None
 timers = {}
+botActive = True
+tempIgnore = {}  # Shared combat ignore list: {serial: expiry_timestamp}
+lastTargetSerial = 0
+lastTargetPos = None
+stuckPosCounter = 0
+lastStepPos = (0, 0)
+lastPathfindDest = (0, 0)
+honoredTargets = {}
 
 
 # ============================================================================
@@ -492,12 +501,30 @@ def HasWeaponSkillAbove30():
         return False
 
 
-def RunToTile(x, y, z=None):
+def RunToTile(x, y, z=None, exact=False, use_walk=False):
         global stuckPosCounter, lastStepPos, lastPathfindDest
         currentPos = (api.Player.X, api.Player.Y)
     
+        # Exact-arrival final approach: TazUO's client pathfinder stops a tile or two
+        # SHORT of the destination and then reports itself idle, so re-issuing Pathfind
+        # never gets us onto the exact tile. Within 2 tiles (same Z) we cancel the
+        # client pathfinder and walk/run directionally onto the target instead.
+        if exact and z is None:
+            dx = x - api.Player.X
+            dy = y - api.Player.Y
+            if max(abs(dx), abs(dy)) <= 2:
+                try:
+                    if hasattr(API, "CancelPathfinding") and API.Pathfinding():
+                        API.CancelPathfinding()
+                except Exception:
+                    pass
+    
         # Prefer TazUO's built-in client pathfinder to eliminate step-by-step rubberbanding/lag
-        if hasattr(API, "Pathfind"):
+        if exact and z is not None:
+            pass  # Z-known target: directional walking ignores Z, use Pathfind below
+        elif exact and max(abs(x - api.Player.X), abs(y - api.Player.Y)) <= 2:
+            pass  # handled by directional walking at the bottom of this function
+        elif hasattr(API, "Pathfind"):
             is_pathfinding = getattr(API, "Pathfinding", None)
             already_active = is_pathfinding() if callable(is_pathfinding) else bool(is_pathfinding)
     
@@ -537,19 +564,31 @@ def RunToTile(x, y, z=None):
         elif dy > 0: baseDir = "South"
         else: baseDir = "North"
     
+        # use_walk: walk (not run) for the whole approach. Only Felucca sets this --
+        # running around town risks guard aggro; Trammel and the other facets are safe.
         if stuckPosCounter >= 2:
             altDirs = {
                 "North": "Northeast", "South": "Southwest", "East": "Southeast", "West": "Northwest",
                 "Northeast": "East", "Northwest": "North", "Southeast": "South", "Southwest": "West"
             }
             moveDir = altDirs.get(baseDir, baseDir)
-            if hasattr(API, "Walk"):
-                api.Walk(moveDir)
+            if use_walk:
+                if hasattr(API, "Walk"):
+                    api.Walk(moveDir)
+            else:
+                if hasattr(API, "Run"):
+                    api.Run(moveDir)
+                elif hasattr(API, "Walk"):
+                    api.Walk(moveDir)
         else:
-            if hasattr(API, "Run"):
-                api.Run(baseDir)
-            elif hasattr(API, "Walk"):
-                api.Walk(baseDir)
+            if use_walk:
+                if hasattr(API, "Walk"):
+                    api.Walk(baseDir)
+            else:
+                if hasattr(API, "Run"):
+                    api.Run(baseDir)
+                elif hasattr(API, "Walk"):
+                    api.Walk(baseDir)
 
 
 def KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST):
@@ -999,7 +1038,8 @@ def EnsureTongsStock():
             TONGS_STOCK_TARGET,
             1,
             "Tongs",
-            retain_in_backpack=1
+            retain_in_backpack=1,
+            category_button=tongsCategoryButton
         )
 
 
@@ -1036,6 +1076,405 @@ def EnsureDrawKnifeStock():
             "Draw Knife"
         )
     
+
+
+# ============================================================================
+# SMELTING & ORE HANDLING
+# ============================================================================
+
+oreItemIDs = [0x19B7, 0x19B8, 0x19B9, 0x19BA]
+ORE_INGOT_YIELD = {
+    0x19B7: 0.5,   # Copper
+    0x19BA: 0.5,   # Gold
+    0x19B8: 0.5,   # Silver
+    0x19B9: 2.0    # Iron
+}
+
+
+def FindSmeltableOreInContainer(container_serial):
+    """Returns the first ore stack in container_serial with enough units to smelt (1 for 0x19B9, 2+ for others)."""
+    for oreId in oreItemIDs:
+        min_needed = 1 if oreId == 0x19B9 else 2
+        if hasattr(API, "FindTypeAll"):
+            ores = API.FindTypeAll(oreId, container_serial) or []
+            for o in ores:
+                if (getattr(o, "Amount", 1) or 1) >= min_needed:
+                    return o
+        else:
+            ore = API.FindType(oreId, container_serial)
+            if ore and (getattr(ore, "Amount", 1) or 1) >= min_needed:
+                return ore
+    return None
+
+
+def CombineOreStacksInContainer(container_serial):
+    """Combines separate ore stacks of identical (Graphic, Hue) inside container_serial so 1-unit piles merge."""
+    for oreId in oreItemIDs:
+        if hasattr(API, "FindTypeAll"):
+            ores = API.FindTypeAll(oreId, container_serial) or []
+        else:
+            ores = []
+        if len(ores) <= 1:
+            continue
+
+        by_hue = {}
+        for o in ores:
+            by_hue.setdefault(GetItemHue(o), []).append(o)
+
+        for hue, group in by_hue.items():
+            if len(group) <= 1:
+                continue
+            target_stack = group[0]
+            for extra_stack in group[1:]:
+                if API.StopRequested or not botActive:
+                    return
+                API.MoveItem(extra_stack.Serial, target_stack.Serial, 0)
+                API.Pause(0.85)
+
+
+def DepositIngotsIfNeeded(bp, force=False):
+    """Deposits ingots from backpack into CRAFTING_RESOURCES_BAG if forced or backpack weight exceeds 75%."""
+    if CountTypeInContainer(ingotItemID, bp) <= 0:
+        return True
+    curWeight = getattr(API.Player, "Weight", 0) or 0
+    maxWeight = getattr(API.Player, "WeightMax", getattr(API.Player, "MaxWeight", 400)) or 400
+    if not force and curWeight < (maxWeight * 0.75):
+        return True
+    API.UseObject(CRAFTING_RESOURCES_BAG)
+    API.Pause(0.6)
+    return MoveAllTypeFromBackpackToContainer(ingotItemID, bp, CRAFTING_RESOURCES_BAG, "Ingot")
+
+
+def SplitOreChunkInsideBag(ore_stack, chunk_amount, container_serial):
+    """
+    Splits `chunk_amount` units off `ore_stack` and places the split stack back inside `container_serial`
+    (without moving any ore into the player's backpack). Returns the newly separated ore item object.
+    """
+    graphic = getattr(ore_stack, "Graphic", 0x19B9)
+    hue = GetItemHue(ore_stack)
+    before_serials = set()
+    if hasattr(API, "FindTypeAll"):
+        for o in (API.FindTypeAll(graphic, container_serial) or []):
+            before_serials.add(o.Serial)
+
+    API.MoveItem(ore_stack.Serial, container_serial, chunk_amount)
+    API.Pause(0.95)
+
+    if hasattr(API, "FindTypeAll"):
+        for o in (API.FindTypeAll(graphic, container_serial) or []):
+            if o.Serial not in before_serials and GetItemHue(o) == hue:
+                return o
+        for o in (API.FindTypeAll(graphic, container_serial) or []):
+            if GetItemHue(o) == hue and (getattr(o, "Amount", 0) or 0) == chunk_amount:
+                return o
+    return None
+
+
+def SmeltOreFromOreBag():
+    """
+    Smelts ore directly inside oreBagSerial without moving ore into the backpack.
+    If an ore pile is too large for the resulting ingots to fit safely in the
+    Blacksmith's backpack, separates a large ingot-safe chunk inside oreBagSerial and smelts that chunk.
+    """
+    bp = GetBackpack()
+    API.UseObject(oreBagSerial)
+    API.Pause(0.8)
+
+    CombineOreStacksInContainer(oreBagSerial)
+
+    if not FindSmeltableOreInContainer(oreBagSerial):
+        return
+
+    forge = FindNearbyForge()
+    if not forge:
+        API.SysMsg("Blacksmith ERROR: No forge found within 3 tiles to smelt ore!", 33)
+        return
+
+    API.UseObject(CRAFTING_RESOURCES_BAG)
+    API.Pause(0.8)
+    API.SysMsg("Blacksmith: Smelting ore directly from ore bag...", 65)
+
+    smelt_guard = 0
+    while not API.StopRequested and botActive and not API.Player.IsDead and smelt_guard < 150:
+        API.UseObject(oreBagSerial)
+        API.Pause(0.5)
+
+        oreStack = FindSmeltableOreInContainer(oreBagSerial)
+        if not oreStack:
+            break
+
+        if not DepositIngotsIfNeeded(bp, force=False):
+            break
+
+        oreGraphic = getattr(oreStack, "Graphic", 0x19B9)
+        minUnitsRequired = 1 if oreGraphic == 0x19B9 else 2
+        stackAmount = getattr(oreStack, "Amount", 1) or 1
+        ingotsPerUnit = ORE_INGOT_YIELD.get(oreGraphic, 2.0)
+        ingotWeightPerOreUnit = ingotsPerUnit * 0.1
+
+        curWeight = getattr(API.Player, "Weight", 0) or 0
+        maxWeight = getattr(API.Player, "WeightMax", getattr(API.Player, "MaxWeight", 400)) or 400
+        safeAvailableWeight = max(0.0, (maxWeight - 10) - curWeight)
+        expectedIngotWeight = stackAmount * ingotWeightPerOreUnit
+
+        targetOreToSmelt = oreStack
+
+        if expectedIngotWeight > safeAvailableWeight:
+            if not DepositIngotsIfNeeded(bp, force=True):
+                break
+            curWeight = getattr(API.Player, "Weight", 0) or 0
+            safeAvailableWeight = max(0.0, (maxWeight - 10) - curWeight)
+
+            if (stackAmount * ingotWeightPerOreUnit) > safeAvailableWeight:
+                maxSafeUnits = int(safeAvailableWeight // ingotWeightPerOreUnit)
+                if maxSafeUnits < minUnitsRequired:
+                    API.SysMsg("Blacksmith WARNING: Backpack too full to hold resulting ingots safely!", 33)
+                    break
+
+                if stackAmount - maxSafeUnits == 1 and (maxSafeUnits - 1) >= minUnitsRequired:
+                    maxSafeUnits -= 1
+
+                splitChunk = SplitOreChunkInsideBag(oreStack, maxSafeUnits, oreBagSerial)
+                if not splitChunk:
+                    API.SysMsg("Blacksmith WARNING: Failed to split ore chunk inside ore bag.", 33)
+                    break
+                targetOreToSmelt = splitChunk
+
+        smelt_guard += 1
+        API.ClearJournal()
+        API.CancelTarget()
+        API.UseObject(targetOreToSmelt.Serial)
+        if API.WaitForTarget(timeout=2.0):
+            API.Target(forge.Serial)
+        API.Pause(1.1)
+
+        if API.InJournal("not enough of metal-bearing ore"):
+            API.ClearJournal()
+            CombineOreStacksInContainer(oreBagSerial)
+            if not FindSmeltableOreInContainer(oreBagSerial):
+                break
+
+        DepositIngotsIfNeeded(bp, force=False)
+
+    CombineOreStacksInContainer(oreBagSerial)
+    DepositIngotsIfNeeded(bp, force=True)
+    API.SysMsg("Blacksmith: Finished smelting ore batch.", 65)
+
+
+# ============================================================================
+# TINKERING & TOOL RESTOCKING
+# ============================================================================
+
+
+def FindPlainIngots(container_serial):
+    """Finds a stack of Plain Iron Ingots (hue 0x0000) inside container_serial."""
+    if hasattr(API, "FindTypeAll"):
+        items = API.FindTypeAll(ingotItemID, container_serial) or []
+        for it in items:
+            if GetItemHue(it) == ingotColor:
+                return it
+    else:
+        item = API.FindType(ingotItemID, container_serial)
+        if item and GetItemHue(item) == ingotColor:
+            return item
+    return None
+
+
+def PullPlainIngotsToBackpack(bp, amount=50):
+    """Opens the Crafting Resources Bag, locates plain iron ingots, and moves a stack to backpack."""
+    API.UseObject(CRAFTING_RESOURCES_BAG)
+    API.Pause(0.8)
+    sourceIngots = FindPlainIngots(CRAFTING_RESOURCES_BAG)
+    if not sourceIngots:
+        return False
+    pull_amt = min(amount, getattr(sourceIngots, "Amount", amount) or amount)
+    API.MoveItem(sourceIngots.Serial, bp, pull_amt)
+    API.Pause(0.8)
+    return True
+
+
+def EnsureTinkerToolStock():
+    """Ensures at least 10 Tinker Tools are in the tinker tool bag; crafts more if needed."""
+    if GetSkill('Tinkering') < 30.0:
+        return
+    bp = GetBackpack()
+    API.UseObject(tinkerToolBagSerial)
+    API.Pause(0.8)
+
+    currentToolCount = CountTypeInContainer(tinkerToolItemID, tinkerToolBagSerial)
+    if currentToolCount >= 10:
+        return
+
+    API.SysMsg(f"Tinker: Auto-crafting Tinker Tools ({currentToolCount}/10)...", 65)
+
+    fail_streak = 0
+    max_fails = 3
+
+    while not API.StopRequested and currentToolCount < 10 and botActive and not API.Player.IsDead:
+        backpackTools = CountTypeInContainer(tinkerToolItemID, bp)
+        if backpackTools < 1:
+            if API.HasGump(tinkeringGumpID):
+                API.CloseGump(tinkeringGumpID)
+                API.Pause(0.3)
+
+            spareTool = API.FindType(tinkerToolItemID, tinkerToolBagSerial)
+            if spareTool:
+                API.MoveItem(spareTool.Serial, bp, 1)
+                API.Pause(0.8)
+            else:
+                API.SysMsg("Tinker ERROR: Out of Tinker Tools entirely!", 33)
+                break
+
+        backpackIngots = CountTypeInContainer(ingotItemID, bp, ingotColor)
+        if backpackIngots < 4:
+            if API.HasGump(tinkeringGumpID):
+                API.CloseGump(tinkeringGumpID)
+                API.Pause(0.3)
+            if not PullPlainIngotsToBackpack(bp, 50):
+                API.SysMsg("Tinker ERROR: Out of Plain Iron Ingots (0x0000) in Crafting Resources Bag!", 33)
+                break
+
+        if not API.HasGump(tinkeringGumpID):
+            tinkerTool = API.FindType(tinkerToolItemID, bp)
+            if tinkerTool:
+                API.CancelTarget()
+                API.UseObject(tinkerTool.Serial)
+                API.WaitForGump(tinkeringGumpID, 3.0)
+
+        # Track count before to detect failure
+        countBefore = CountTypeInContainer(tinkerToolItemID, tinkerToolBagSerial) + backpackTools
+        if API.HasGump(tinkeringGumpID):
+            API.ReplyGump(tinkerToolGumpButton, tinkeringGumpID)
+            API.Pause(2.2)
+
+        if hasattr(API, "FindTypeAll"):
+            tools = API.FindTypeAll(tinkerToolItemID, bp) or []
+            for idx in range(1, len(tools)):
+                API.MoveItem(tools[idx].Serial, tinkerToolBagSerial, 1)
+                API.Pause(0.6)
+
+        currentToolCount = CountTypeInContainer(tinkerToolItemID, tinkerToolBagSerial)
+        totalNow = currentToolCount + CountTypeInContainer(tinkerToolItemID, bp)
+        if totalNow <= countBefore:
+            fail_streak += 1
+            API.SysMsg(f"Tinker: Tool craft failed (attempt {fail_streak}/{max_fails})", 33)
+            if fail_streak >= max_fails:
+                API.SysMsg("Tinker ERROR: Tinker Tool crafting stuck — giving up this cycle.", 33)
+                break
+            API.Pause(1.0)
+            PullPlainIngotsToBackpack(bp, 50)
+        else:
+            fail_streak = 0
+        API.SysMsg(f"Tinker: Tool bag stock: {currentToolCount}/10", 65)
+
+    if API.HasGump(tinkeringGumpID):
+        API.CloseGump(tinkeringGumpID)
+
+
+def EnsureTinkeredItemStock(item_id, target_bag_serial, gump_button, target_count, ingots_per_craft, label, retain_in_backpack=0, category_button=None):
+    """
+    Generic restocking: ensures `target_count` of `item_id` are in `target_bag_serial`.
+    Crafts more using the Tinkering gump if stock is low.
+    """
+    if GetSkill('Tinkering') < 30.0:
+        return
+
+    bp = GetBackpack()
+    API.UseObject(target_bag_serial)
+    API.Pause(0.8)
+
+    currentCount = CountTypeInContainer(item_id, target_bag_serial)
+    if currentCount >= target_count:
+        return
+
+    API.SysMsg(f"Tinker: Auto-crafting {label} ({currentCount}/{target_count})...", 65)
+
+    fail_streak = 0
+    max_fails = 3
+
+    while not API.StopRequested and currentCount < target_count and botActive and not API.Player.IsDead:
+        # Ensure we have a tinker tool in backpack
+        if CountTypeInContainer(tinkerToolItemID, bp) < 1:
+            if API.HasGump(tinkeringGumpID):
+                API.CloseGump(tinkeringGumpID)
+                API.Pause(0.3)
+            spareTool = API.FindType(tinkerToolItemID, tinkerToolBagSerial)
+            if spareTool:
+                API.MoveItem(spareTool.Serial, bp, 1)
+                API.Pause(0.8)
+            else:
+                API.SysMsg(f"Tinker ERROR: Out of Tinker Tools for {label}!", 33)
+                break
+
+        # Ensure we have enough plain ingots
+        needed = (target_count - currentCount) * ingots_per_craft + 1
+        backpackIngots = CountTypeInContainer(ingotItemID, bp, ingotColor)
+        if backpackIngots < needed:
+            if API.HasGump(tinkeringGumpID):
+                API.CloseGump(tinkeringGumpID)
+                API.Pause(0.3)
+            if not PullPlainIngotsToBackpack(bp, 50):
+                API.SysMsg(f"Tinker ERROR: Out of Plain Iron Ingots for {label}!", 33)
+                break
+
+        # Open gump if not already open
+        if not API.HasGump(tinkeringGumpID):
+            tinkerTool = API.FindType(tinkerToolItemID, bp)
+            if tinkerTool:
+                API.CancelTarget()
+                API.UseObject(tinkerTool.Serial)
+                API.WaitForGump(tinkeringGumpID, 3.0)
+
+        # Craft one item — track count before to detect failure
+        countBefore = CountTypeInContainer(item_id, target_bag_serial) + CountTypeInContainer(item_id, bp)
+        if API.HasGump(tinkeringGumpID):
+            if category_button is not None:
+                # Two-step: click category first, wait for sub-menu, then click item
+                API.ReplyGump(category_button, tinkeringGumpID)
+                while not API.HasGump(tinkeringGumpID):
+                    API.Pause(0.1)
+                API.Pause(3.0)
+            API.ReplyGump(gump_button, tinkeringGumpID)
+            API.Pause(2.2)
+
+        # Move crafted items from backpack to target bag (keep retain_in_backpack in bp)
+        if hasattr(API, "FindTypeAll"):
+            items = API.FindTypeAll(item_id, bp) or []
+            for idx in range(retain_in_backpack, len(items)):
+                API.MoveItem(items[idx].Serial, target_bag_serial, 1)
+                API.Pause(0.6)
+
+        # Recount and detect failure
+        currentCount = CountTypeInContainer(item_id, target_bag_serial)
+        totalNow = currentCount + CountTypeInContainer(item_id, bp)
+        if totalNow <= countBefore:
+            fail_streak += 1
+            API.SysMsg(f"Tinker: {label} craft failed (attempt {fail_streak}/{max_fails})", 33)
+            if fail_streak >= max_fails:
+                API.SysMsg(f"Tinker ERROR: {label} crafting stuck — giving up this cycle.", 33)
+                break
+            # Back off and try pulling more ingots before retrying
+            API.Pause(1.0)
+            PullPlainIngotsToBackpack(bp, 50)
+        else:
+            fail_streak = 0
+        API.SysMsg(f"Tinker: {label} stock: {currentCount}/{target_count}", 65)
+
+    if API.HasGump(tinkeringGumpID):
+        API.CloseGump(tinkeringGumpID)
+
+
+def EnsurePickaxeStock():
+    """Ensures pickaxe supply bag is stocked."""
+    EnsureTinkeredItemStock(
+        pickaxeItemID,
+        pickaxeSupplyBagSerial,
+        pickaxeGumpButton,
+        PICKAXE_STOCK_TARGET,
+        4,
+        "Pickaxe"
+    )
+
 
 
 def FindNearbyTrashBarrel():

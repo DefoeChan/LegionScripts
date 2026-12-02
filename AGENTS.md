@@ -9,8 +9,30 @@ This project is an automated botting system for the **UO Crossroads** (ML-era) s
     - Blacksmith will:
         - Periodically check Blacksmith vendors for new offers.
         - Fill and turn in Small Blacksmith BODs found in the backpack.
-- **Role-Based Logic:** Each role is encapsulated within its own class in `_Roles/`.
+- **Role-Based Logic:** Each role is encapsulated within its own class in `_Roles/` (all inherit from `Role_Base.RoleBase`).
 - **Automation Loop:** The `Automation.py` orchestrator determines the character's role and manages the execution of that role's `main_loop`.
+- **Movement Speed:** Always **Run** when moving, EXCEPT on **Felucca**, where you must **Walk** (running around towns risks guard aggro). Enforced by passing `use_walk=(facet == "Felucca")` to `Utils.RunToTile()`.
+- **Waypoint Precision:** A waypoint counts as reached only when standing on the **exact tile**, EXCEPT on **Felucca**, where a **3x3** around the tile is acceptable. Enforced by `ARRIVE_RADIUS_EXACT = 0` vs `ARRIVE_RADIUS_FELUCCA = 1` in `Role_RailWalker`.
+
+## Rail Walker (Waypoint Navigation)
+`Role_RailWalker` walks pre-saved waypoint "rails". One plain-text file per facet lives in `_Rail/`:
+`rail_felucca.txt`, `rail_trammel.txt`, `rail_ilshenar.txt`, `rail_malas.txt`, `rail_tokuno.txt`, `rail_termur.txt`.
+
+**File format** (easy to edit by hand):
+```
+[Area Name]                 <- starts a new NAMED rail (a route walked in order)
+BOX: nwX,nwY seX,seY        <- the square that ACTIVATES this rail:
+                              nwX,nwY = your NORTHWEST-most point (smallest x,y)
+                              seX,seY = your SOUTHEAST-most point  (biggest  x,y)
+X,Y  or  X,Y,Z              <- one waypoint per line; Z is optional (only a real other-floor WP)
+#                           <- comment
+```
+
+**Rules:**
+- A rail only **starts** when the character walks **inside its BOX**. Once active it is **not dropped** if you step outside the box (a final WP may sit just past a gate/bridge) — it keeps walking until the last waypoint is reached, then stops.
+- If several boxes overlap at your position, the rail with the **nearest waypoint** wins. A facet file can hold many rails (surface + dungeons share the same `map.mul`).
+- When you are outside every box the walker stays **silent** (no journal spam) — free roaming.
+- Waypoints may carry an optional Z floor; omit Z for normal ground-level rails.
 
 ## Folder & File Structure
 
@@ -25,10 +47,13 @@ This project is an automated botting system for the **UO Crossroads** (ML-era) s
 - `Data_Items.py`: Item IDs for crafting, mining, and BODs.
 - `Data_Materials.py`: Material definitions (colors, hues, names).
 - `Data_BOD.py`: Specific BOD item requirements and mappings.
-- `Data_Mining.py`: Mining-specific data (ore types, node locations).
+- `Data_Minable.py`: Mining-specific data (ore types, node locations).
 
 ### `_Roles/` (Agent Role Implementations)
-Each file contains a class inheriting from `RoleBase`, defining the behavior for that role.
+Each file contains a class inheriting from `RoleBase` (`Role_Base.py`), defining the behavior for that role.
+- `Role_Base.py`: The base class all roles inherit from.
+- `Role_Factory.py`: The factory class that maps role names to their respective classes.
+- `Role_RailWalker.py`: Walks pre-saved waypoint rails (see "Rail Walker" section above).
 - `Role_Blacksmith.py`: Handles blacksmithing, smelting, and **BOD turn-ins**.
 - `Role_Miner.py`: Handles mining cycles and home unloading.
 - `Role_Mage.py`: Handles combat, magery, and meditation.
@@ -37,14 +62,12 @@ Each file contains a class inheriting from `RoleBase`, defining the behavior for
 - `Role_Bowyer.py`: Handles bow making.
 - `Role_Cook.py`: Handles cooking.
 - `Role_Lumberjack.py`: Handles woodcutting.
-- `Role_Tailor.py`: Handles tailoring (BODs handled by Blacksmith).
-- `Role_Factory.py`: The factory class that maps role names to their respective classes.
 - `Role_DiscordMage.py`: Specialized magic role.
 - `Role_WraithTamer.py`: Specialized taming role.
 - `Role_TreasureHunter.py`: Specialized looting role.
 
 ### `_Rail/` (Navigation Data)
-- Contains `.txt` files defining rail/pathing information for different regions (e.g., `Rail_Felucca.txt`, `Rail_Ilshenar.txt`).
+- One waypoint file per facet: `rail_felucca.txt`, `rail_trammel.txt`, `rail_ilshenar.txt`, `rail_malas.txt`, `rail_tokuno.txt`, `rail_termur.txt`. Format and activation rules are in the "Rail Walker" section above.
 
 ### `_Utils/` (Helper Modules)
 - `Utils.py`: Common utility functions (timers, movement helpers, etc.).

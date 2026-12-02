@@ -1,13 +1,13 @@
 from _Roles.Role_Base import RoleBase
 import _Utils.Utils as Utils
 import _Data.Data_Minable as Data_Minable
-from _Data.Data_Config import (bodCheckIntervalSec, SKIP_MISSING_COLORED_MATS,
-                               ACCEPT_LARGE_BODS)
+from _Data.Data_Config import (blacksmithCheckIntervalSec,
+                               SKIP_MISSING_COLORED_MATS, ACCEPT_LARGE_BODS)
 from _Data.Data_Items import (bodItemID, ingotItemID, sewingKitItemID, tongsItemID,
                                scissorsItemID, craftingGumpID, bodBookSerial,
-                               blacksmithVendorSerial, SMALL_BOD_GUMP_IDS,
+                               SMALL_BOD_GUMP_IDS,
                                LARGE_BOD_GUMP_IDS, BOD_OFFER_GUMP_IDS,
-                               BOD_VENDOR_CONTEXT_INDEX, CRAFTING_RESOURCES_BAG,
+                               CRAFTING_RESOURCES_BAG,
                                clothItemIDs, boltOfClothItemIDs, leatherItemIDs,
                                hideItemIDs, CRAFT_MATERIAL_MENU_BUTTON)
 from _Data.Data_Materials import INGOT_MATERIALS, LEATHER_MATERIALS
@@ -35,26 +35,67 @@ class Role_Blacksmith(RoleBase):
     def on_start(self):
         print("[Blacksmith] Starting operations...")
 
+    # Work position (Tokuno)
+    WORK_X = 894
+    WORK_Y = 1090
+    WORK_Z = 26
+    WORK_MAP = 4  # Tokuno
+
+    def _at_work_position(self):
+        return (API.GetMap() == self.WORK_MAP
+                and API.Player.X == self.WORK_X
+                and API.Player.Y == self.WORK_Y
+                and API.Player.Z == self.WORK_Z)
+
     def main_loop(self):
-        self.HandleBodAutomation()
+        """
+        Blacksmith main loop - only operates at the designated work position.
+        1. Every 5 minutes: smelt ore & restock tool bags (priority task).
+        2. In the gap between restocks: fill BODs if there is idle time.
+        """
+        while not API.StopRequested and botActive and not API.Player.IsDead:
+            # --- Must be at work position to do anything ---
+            if not self._at_work_position():
+                API.Pause(1.0)
+                continue
+
+            # --- PRIORITY: Restocking cycle every 5 minutes ---
+            if Utils.CheckTimer('blacksmithStockTimer'):
+                self.HandleRestockCycle()
+                Utils.SetTimer('blacksmithStockTimer', blacksmithCheckIntervalSec)
+
+            # --- Between restocks: fill BODs when free ---
+            if not API.StopRequested and botActive and not API.Player.IsDead:
+                self.HandleBodAutomation()
+
+            API.Pause(0.2)
+
+    def HandleRestockCycle(self):
+        """
+        Smelts raw ore from the ore bag and restocks all Tinker/Craft tool bags.
+        Runs every blacksmithCheckIntervalSec (5 min). This is the priority task.
+        """
+        if Utils.GetBlacksmithSkill() >= 40.0:
+            API.SysMsg("[Restock] Starting 5-min restock cycle...", 65)
+            Utils.SmeltOreFromOreBag()
+            Utils.EnsurePickaxeStock()
+            Utils.EnsurePenStock()
+            Utils.EnsureTongsStock()
+            Utils.EnsureSewingKitStock()
+            Utils.EnsureFletchingToolStock()
+            Utils.EnsureDrawKnifeStock()
+        elif Utils.GetTailoringSkill() >= 40.0:
+            Utils.EnsureSewingKitStock()
 
     def HandleBodAutomation(self):
         """
-        Runs Blacksmith BOD automation:
-        1. Every 31 minutes, checks Blacksmith vendor for new BOD offers.
-        2. Fills any Small Blacksmith BODs in backpack and turns them in to the vendor.
+        Scans the backpack for BODs to fill. The Blacksmith stays home and never
+        visits vendors — BODs are supplied by the player (purchased or received).
+        Completed BODs remain in the backpack until the player moves them.
         """
         if Utils.GetBlacksmithSkill() < 40.0:
             return
 
-        # 1. Poll Blacksmith vendor every 31 minutes
-        if Utils.CheckTimer('bodVendorCheckTimer'):
-            API.SysMsg("BOD: Checking Blacksmith vendor for new BOD offers...", 65)
-            self.RequestBodFromVendor("blacksmith")
-            API.Pause(0.8)
-            Utils.SetTimer('bodVendorCheckTimer', bodCheckIntervalSec)
-
-        # 2. Scan backpack for any BODs to fill and return
         bp = Utils.GetBackpack()
         bods = API.FindTypeAll(bodItemID, bp) if hasattr(API, "FindTypeAll") else []
         if not bods:
@@ -69,37 +110,7 @@ class Role_Blacksmith(RoleBase):
                 continue
             self.CraftAndFillSingleBod(bod_item)
 
-    def FindBodVendor(self, profession):
-        """
-        Returns the configured Blacksmith or Tailor vendor mobile, or auto-detects the nearest
-        matching NPC vendor within 12 tiles if the configured serial is 0x00000000.
-        """
-        configured_serial = blacksmithVendorSerial if profession == "blacksmith" else 0
-        if configured_serial:
-            vendor = Utils.FindObjectSafe(configured_serial)
-            if vendor:
-                return vendor
 
-        keywords = (("blacksmith", "weaponsmith", "armorer", "armourer"),)
-
-        mobs = API.GetAllMobiles() or []
-        best_vendor = None
-        best_dist = 999
-
-        for m in mobs:
-            if not m or m.Serial == API.Player.Serial or getattr(m, "IsDead", False):
-                continue
-            dist = getattr(m, "Distance", 99)
-            if dist > 12:
-                continue
-            name_lower = (getattr(m, "Name", "") or "").lower()
-            title_lower = (getattr(m, "Title", "") or "").lower()
-            full_id = f"{name_lower} {title_lower}"
-            if any(kw in full_id for kw in keywords) and dist < best_dist:
-                best_dist = dist
-                best_vendor = m
-
-        return best_vendor
 
     def CloseCraftingGump(self):
         if API.HasGump(craftingGumpID):
@@ -147,57 +158,7 @@ class Role_Blacksmith(RoleBase):
                 pass
         return False
 
-    def RequestBodFromVendor(self, profession):
-        """Walks to the Blacksmith or Tailor vendor, requests a BOD offer via context menu, and accepts it."""
-        vendor = self.FindBodVendor(profession)
-        if not vendor:
-            API.SysMsg(f"BOD: No {profession.capitalize()} vendor found nearby (set serial or stand within 12 tiles).", 48)
-            return False
 
-        if getattr(vendor, "Distance", 99) > 2:
-            if not Utils.WalkToMobile(vendor, max_dist=2, timeout_sec=8.0):
-                API.SysMsg(f"BOD: Could not reach {profession.capitalize()} vendor.", 33)
-                return False
-
-        # Try primary configured context menu index first, then standard adjacent indices if needed
-        candidate_indices = [BOD_VENDOR_CONTEXT_INDEX]
-        for fallback_idx in (1, 0, 2):
-            if fallback_idx not in candidate_indices:
-                candidate_indices.append(fallback_idx)
-
-        for ctx_idx in candidate_indices:
-            if API.StopRequested or not botActive or API.Player.IsDead:
-                return False
-
-            API.ClearJournal()
-            API.CancelTarget()
-            API.ContextMenu(vendor.Serial, ctx_idx)
-            API.Pause(1.0)
-
-            # Check Small BOD Offer Gump
-            for gid in SMALL_BOD_GUMP_IDS:
-                if API.HasGump(gid):
-                    API.ReplyGump(1, gid)
-                    API.Pause(0.8)
-                    API.SysMsg(f"BOD: Accepted new Small {profession.capitalize()} BOD!", 65)
-                    return True
-
-            # Check Large BOD Offer Gump
-            for gid in LARGE_BOD_GUMP_IDS:
-                if API.HasGump(gid):
-                    if ACCEPT_LARGE_BODS:
-                        API.ReplyGump(1, gid)
-                        API.Pause(0.8)
-                        API.SysMsg(f"BOD: Accepted new Large {profession.capitalize()} BOD!", 65)
-                    else:
-                        API.CloseGump(gid)
-                    return True
-
-            if API.InJournal("offer may be available") or API.InJournal("not ready") or API.InJournal("try again"):
-                API.SysMsg(f"BOD: {profession.capitalize()} vendor offer not ready yet.", 48)
-                return False
-
-        return False
 
     def ParseBodDeed(self, bod_item):
         """
@@ -443,27 +404,7 @@ class Role_Blacksmith(RoleBase):
                 return True
         return False
 
-    def TurnInCompletedBod(self, bod_serial, profession):
-        """Walks to the Blacksmith or Tailor vendor and drops the completed BOD onto them."""
-        vendor = self.FindBodVendor(profession)
-        if not vendor:
-            API.SysMsg(f"BOD: Cannot turn in completed {profession} BOD (vendor not found).", 33)
-            return False
 
-        if getattr(vendor, "Distance", 99) > 2:
-            if not Utils.WalkToMobile(vendor, max_dist=2, timeout_sec=8.0):
-                return False
-
-        self.CloseCraftingGump()
-        self.CloseAllBodGumps()
-        API.CancelTarget()
-        API.MoveItem(bod_serial, vendor.Serial, 0)
-        API.Pause(1.0)
-
-        # Close any reward/confirmation popup if the server displays one
-        self.CloseAllBodGumps()
-        API.SysMsg(f"BOD: Turned in completed {profession.capitalize()} BOD to vendor!", 65)
-        return True
 
     def CraftAndFillSingleBod(self, bod_item):
         """Crafts all missing items for a Small Blacksmith or Tailor BOD and combines them into the deed."""
@@ -481,18 +422,22 @@ class Role_Blacksmith(RoleBase):
         if profession == "tailor" and Utils.GetTailoringSkill() < 40.0:
             return False
 
-        # Handle Large BODs: turn in if complete, otherwise store in BOD book if configured
+        # Handle Large BODs: leave in backpack/book, don't turn in
         if bod_info["isLarge"]:
             if self.IsBodCompleted(bod_info):
-                return self.TurnInCompletedBod(bod_info["serial"], profession)
+                skippedBodSerials[bod_info["serial"]] = time.time() + 999999.0
+                API.SysMsg(f"BOD: Large {profession.capitalize()} BOD complete — left in backpack.", 65)
+                return True
             if bodBookSerial and Utils.FindObjectSafe(bodBookSerial):
                 API.MoveItem(bod_info["serial"], bodBookSerial, 0)
                 API.Pause(0.8)
             return False
 
-        # Turn in immediately if already complete
+        # Already complete — mark done, leave in backpack for player to collect
         if self.IsBodCompleted(bod_info):
-            return self.TurnInCompletedBod(bod_info["serial"], profession)
+            skippedBodSerials[bod_info["serial"]] = time.time() + 999999.0
+            API.SysMsg(f"BOD: {profession.capitalize()} BOD complete — left in backpack.", 65)
+            return True
 
         if not bod_info["items"]:
             return False
@@ -616,38 +561,15 @@ class Role_Blacksmith(RoleBase):
 
         self.CloseCraftingGump()
 
-        # Check if BOD is now finished and turn it in to the vendor
+        # Check if BOD is now finished — leave in backpack for player to collect
         final_item = Utils.FindObjectSafe(bod_info["serial"])
         if final_item:
             final_info = self.ParseBodDeed(final_item)
             if final_info and self.IsBodCompleted(final_info):
-                return self.TurnInCompletedBod(final_info["serial"], profession)
+                skippedBodSerials[bod_info["serial"]] = time.time() + 999999.0
+                API.SysMsg(f"BOD: {profession.capitalize()} BOD complete — left in backpack.", 65)
+                return True
 
         return False
 
-    def FindSmeltableOreInContainer(self, container_serial):
-        return None
 
-    def CombineOreStacksInContainer(self, container_serial):
-        return None
-
-    def DepositIngotsIfNeeded(self, container_serial):
-        return None
-
-    def SplitOreChunkInsideBag(self, ore_serial):
-        return None
-
-    def SmeltOreFromOreBag(self, ore_bag_serial):
-        return None
-
-    def EnsureTinkerToolStock(self):
-        return None
-
-    def EnsureTinkeredItemStock(self):
-        return None
-
-    def PullPlainIngotsToBackpack(self, hue):
-        return None
-
-    def FindPlainIngots(self, hue):
-        return None

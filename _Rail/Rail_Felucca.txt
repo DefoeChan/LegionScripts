@@ -1,25 +1,25 @@
 # =============================================================
-#  FELUCCA  (map id 0)  --  DUMMY waypoint data. REPLACE with yours.
+#  FELUCCA (map id 0)  --  DUMMY waypoint data. REPLACE with yours.
 # ------------------------------------------------------------
 #  FORMAT:
-#    [Area Name]   starts a new NAMED rail (a route walked in order)
-#    X,Y           one waypoint per line (integers; negatives allowed)
-#    #             comment
+#    [Area Name]                starts a new NAMED rail (a route walked in order)
+#    BOX: nwX,nwY seX,seY       the square that ACTIVATES this rail:
+#                               nwX,nwY = your NORTHWEST-most point (smallest x,y)
+#                               seX,seY = your SOUTHEAST-most point  (biggest  x,y)
+#    X,Y                        one waypoint per line (integers; negatives allowed)
+#    #                          comment
 #
-#  A facet file can hold MANY rails. UO stores dungeons on the far
-#  side of the SAME map as their surface world, so name each route
-#  separately (e.g. village vs dungeon). The walker picks the rail
-#  whose waypoints are nearest to your character and walks them in
-#  order, then stops (set LOOP_RAIL=True in Role_RailWalker to repeat).
+#  A rail only activates while you stand INSIDE its BOX, and stops if you walk out.
+#  This keeps the walker from pathfinding across the facet to a far-away waypoint.
+#  A facet file can hold MANY rails (surface + dungeons live on the same map).
 # =============================================================
 
-[Felucca - Britain]
-1072,1009
-1080,1015
-1090,1020
+[Felucca - Trinsic]
+BOX: 950,1130 1010,1180
+970,1150
+980,1160
 
-[Felucca - Dungeon]
-3000,3000
-3010,3000
-3020,3000
-
+[Felucca - Ossuary (dungeon)]
+BOX: 1200,1200 1260,1260
+1210,1210
+1220,1220
