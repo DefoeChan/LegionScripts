@@ -171,7 +171,7 @@ class Role_Miner(RoleBase):
         bp = Utils.GetBackpack()
         if Utils.RecallHomeUsingBook():
             self.ResetMiningTileCaches()
-        Utils.PathfindToHomeCoord(Utils.HOME_DEST_X, Utils.HOME_DEST_Y, Utils.HOME_DEST_Z, timeout_sec=25.0)
+        Utils.PathfindToHomeCoord(timeout_sec=25.0)
         Utils.UnloadOresFromBackpack(bp, Utils.dropChestSerial, max_passes=4)
         Utils.UnloadGemsFromBackpack(bp, Utils.CRAFTING_RESOURCES_BAG, max_passes=3)
         Utils.UnloadGoldFromBackpack(bp, Utils.goldBagSerial, max_passes=3)
@@ -241,7 +241,11 @@ class Role_Miner(RoleBase):
                 if API.WaitForTarget(timeout=2.2): API.TargetSelf()
                 Utils.SetTimer('mageHealTimer', 2.2)
                 return
+        if Utils.HandlePetHealing():
+            return
         targetToAttack = min(mobs, key=lambda m: m.Distance)
+        # Record the live target so IsWaitingForLoot holds near its corpse for autoloot after the kill
+        Utils.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
         if has_pet_bodyguard:
             if Utils.CheckTimer('petGuardCmdTimer'):
                 API.Say("all guard")

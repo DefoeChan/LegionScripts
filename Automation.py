@@ -62,12 +62,11 @@ def DetermineRole():
     has_smith = Utils.GetBlacksmithSkill() >= 40.0
     has_tailor = Utils.GetTailoringSkill() >= 40.0
 
+    # Miner (melee build, no Magery): Mining + Mace Fighting + Chivalry.
     if (
         Utils.GetSkill('Mining') >= 40.0
-        and Utils.GetSkill('Magery') >= 100.0
-        and Utils.GetSkill('Meditation') >= 100.0
-        and Utils.GetSkill('Animal Taming') >= 100.0
-        and Utils.GetSkill('Animal Lore') >= 100.0
+        and Utils.GetSkill('Mace Fighting') >= 40.0
+        and Utils.GetSkill('Chivalry') >= 40.0
     ):
         return "Miner"
     elif has_smith and has_tailor:
@@ -76,6 +75,10 @@ def DetermineRole():
         return "Blacksmith"
     elif has_tailor:
         return "Tailor"
+    elif Utils.GetSkill('Lumberjacking') >= 40.0:
+        # Lumberjack is knight-like (sword/parry/tactics/bushido/chivalry) but carries
+        # Lumberjacking, so it must be matched before IsKnight() swallows it.
+        return "Lumberjack"
     elif Utils.IsKnight():
         return "Knight"
     elif Utils.IsArcherTamer():
@@ -90,62 +93,144 @@ def DetermineRole():
 
 
 # ==========================================
+# Single-instance guard
+# ------------------------------------------
+# TazUO can exec this script AGAIN while a previous run is still alive
+# (e.g. pressing "play" twice, or re-triggering after it looks stuck). That
+# stacks a SECOND bot loop on the same character -> two loops fight for
+# control = frozen / not movable. We therefore hold a shared-var lock for the
+# lifetime of one run:
+#   * acquire on start (refuse if another LIVE instance already holds it),
+#   * heartbeat every few seconds while running (so long 24/7 runs stay fresh),
+#   * release on any exit path (finally).
+# A lock older than LOCK_STALE_SEC is treated as abandoned (crash) and cleared.
+RUN_LOCK_KEY = "LEGION_AUTOBOT_RUNNING"
+LOCK_TOUCH_SEC = 3.0    # refresh at least this often while a run is alive
+LOCK_STALE_SEC = 20.0   # no heartbeat for this long => considered dead
+
+
+def _lock_age():
+    """Seconds since the lock was last touched, or None if it isn't set."""
+    try:
+        last = API.GetSharedVar(RUN_LOCK_KEY)
+    except Exception:
+        return None
+    if last is None:
+        return None
+    try:
+        return time.time() - float(last)
+    except Exception:
+        return None
+
+
+def _acquire_lock():
+    """Take the single-instance lock. False if a live run already holds it."""
+    age = _lock_age()
+    if age is not None and age < LOCK_STALE_SEC:
+        return False
+    try:
+        API.SetSharedVar(RUN_LOCK_KEY, time.time())
+    except Exception:
+        pass
+    return True
+
+
+def _touch_lock():
+    try:
+        API.SetSharedVar(RUN_LOCK_KEY, time.time())
+    except Exception:
+        pass
+
+
+def _release_lock():
+    try:
+        API.RemoveSharedVar(RUN_LOCK_KEY)
+    except Exception:
+        pass
+
+
+# ==========================================
 # Main Bot Execution Loop
 # ==========================================
 
 def main():
-    # Populate Utils context
-    Utils.api = API
-    Utils.timers = {}
-
-    Log("=== Auto Bot: ON ===")
-
-    # Wait for player to be ready
-    while not API.StopRequested:
-        if API.Player and not API.Player.IsDead:
-            break
-        API.Pause(0.5)
-
-    if API.StopRequested:
+    # --- Single-instance guard: never stack a 2nd loop on top of a live one ---
+    if not _acquire_lock():
+        Log("Auto Bot already running - ignoring this start (no double-loop).")
         return
 
-    characterRole = MANUAL_ROLE or DetermineRole()
-    Log(f"=== Role Detected: {characterRole} ===")
+    try:
+        # Populate Utils context
+        Utils.api = API
+        Utils.timers = {}
 
-    # Map roles that need the same handler
-    role_aliases = {
-        "Crafter": "Blacksmith",   # Crafter uses Blacksmith BOD logic
-        "Tailor": "Blacksmith",    # Tailor also handled by Blacksmith role (BODs)
-        "Combat (Default)": "Knight"  # Default combat uses Knight logic
-    }
-    factory_name = role_aliases.get(characterRole, characterRole)
+        Log("=== Auto Bot: ON ===")
 
-    if characterRole == "Unknown":
-        Log("ERROR: No role matched. Check your character's skills.")
-        return
+        # Wait for player to be ready
+        last_touch = 0.0
+        while not API.StopRequested:
+            if API.Player and not API.Player.IsDead:
+                break
+            now = time.time()
+            if now - last_touch >= LOCK_TOUCH_SEC:
+                _touch_lock()
+                last_touch = now
+            API.Pause(0.5)
 
-    role = RoleFactory.get_role(factory_name, API, Utils)
-    if not role:
-        Log(f"ERROR: Factory returned None for '{factory_name}'.")
-        return
+        if API.StopRequested:
+            return
 
-    role.on_start()
-    Log(f"Role '{role.name}' started. Entering main loop.")
+        characterRole = MANUAL_ROLE or DetermineRole()
+        Log(f"=== Role Detected: {characterRole} ===")
 
-    last_map = API.GetMap()
-    while not API.StopRequested and not API.Player.IsDead:
-        try:
-            current_map = API.GetMap()
-            if current_map != last_map:
-                Log(f"Map change: {last_map} -> {current_map}")
-                last_map = current_map
-            role.main_loop()
-            API.Pause(0.2)
-        except Exception as e:
-            LogError(f"{role.name} main_loop: {e}")
-            API.Pause(5.0)
+        # Map roles that need the same handler
+        role_aliases = {
+            "Crafter": "Blacksmith",   # Crafter uses Blacksmith BOD logic
+            "Tailor": "Blacksmith",    # Tailor also handled by Blacksmith role (BODs)
+            "Combat (Default)": "Knight"  # Default combat uses Knight logic
+        }
+        factory_name = role_aliases.get(characterRole, characterRole)
 
-    Log("=== Auto Bot: STOPPED ===")
+        if characterRole == "Unknown":
+            Log("ERROR: No role matched. Check your character's skills.")
+            return
+
+        role = RoleFactory.get_role(factory_name, API, Utils)
+        if not role:
+            Log(f"ERROR: Factory returned None for '{factory_name}'.")
+            return
+
+        role.on_start()
+        Log(f"Role '{role.name}' started. Entering main loop.")
+
+        last_map = API.GetMap()
+        last_touch = time.time()
+        while not API.StopRequested and not API.Player.IsDead:
+            try:
+                current_map = API.GetMap()
+                if current_map != last_map:
+                    Log(f"Map change: {last_map} -> {current_map}")
+                    last_map = current_map
+                role.main_loop()
+                try:
+                    Utils.FieldCutHides()   # field-cut autoloooted hides for ANY role, every cycle (throttled internally to 3s)
+                except Exception as ce:
+                    LogError(f"FieldCutHides: {ce}")
+                API.Pause(0.2)
+            except Exception as e:
+                LogError(f"{role.name} main_loop: {e}")
+                API.Pause(5.0)
+            # Keep the single-instance lock fresh so a long run is never "stale".
+            now = time.time()
+            if now - last_touch >= LOCK_TOUCH_SEC:
+                _touch_lock()
+                last_touch = now
+
+        Log("=== Auto Bot: STOPPED ===")
+    finally:
+        # Always give the lock back, whatever path took us out of the loop.
+        _release_lock()
+
 
 # TazUO execs the script without setting __name__ to "__main__",
 # so main() MUST be called at top level (same pattern as the original script).

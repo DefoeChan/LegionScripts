@@ -6,12 +6,23 @@ import json
 from _Data.Data_Items import *
 from _Data.Data_Config import (
     WAYPOINT_DETECT_RANGE, MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST,
-    ENABLE_HUNTING_RUNEBOOK_RECALL, HOME_DEST_X, HOME_DEST_Y, HOME_DEST_Z,
+    ENABLE_HUNTING_RUNEBOOK_RECALL,
     PICKAXE_STOCK_TARGET, PEN_STOCK_TARGET, TONGS_STOCK_TARGET,
     SEWING_KIT_STOCK_TARGET, FLETCHING_TOOL_STOCK_TARGET, DRAW_KNIFE_STOCK_TARGET,
-    bandageCooldownSec, bushidoSpellCooldownSec, lootDelaySec
+    bandageCooldownSec, bushidoSpellCooldownSec, lootDelaySec,
+    petHealThresholdPct, petHealCooldownSec, petCureCooldownSec
 )
 from _Data.Data_Minable import rareMiningGemIDs
+
+# Item ID for a Runebook (0x22C5) — used by FindAllRunebooksInBackpack() and the recall helpers.
+runebookItemID = 0x22C5
+
+# Forge item graphics (ML-era): base forge + colored-forge variants, for ground / FindTypeAll lookups.
+forgeGraphicIDs = {
+    0x0FB1,
+    0x197A, 0x197E, 0x1982, 0x1986, 0x198A, 0x198E, 0x1992, 0x1996,
+    0x199A, 0x199E, 0x19A2, 0x19A6, 0x19AA, 0x19AE, 0x19B2, 0x19B6
+}
 
 api = None
 timers = {}
@@ -19,10 +30,18 @@ botActive = True
 tempIgnore = {}  # Shared combat ignore list: {serial: expiry_timestamp}
 lastTargetSerial = 0
 lastTargetPos = None
+_lootWaitPending = False
 stuckPosCounter = 0
 lastStepPos = (0, 0)
 lastPathfindDest = (0, 0)
+pfAvoidDest = None       # destination the client pathfinder couldn't route to
+pfAvoidUntil = 0.0       # wall-clock time until we retry client pathfinding for that dest
+PF_AVOID_RETRY_SEC = 5.0 # seconds of direct running before re-trying the client pathfinder
+pfLastMovePos = None     # last position seen while using the client pathfinder (stall detect)
+pfLastMoveTime = 0.0     # wall-clock time we last moved (stall detect)
+PF_STALL_SEC = 4.0       # seconds of "pathfinding" with no movement before direct running
 honoredTargets = {}
+discordedTargets = {}  # Discordance/Peacemaking debuff tracker: {serial: expiry_timestamp}
 
 
 # ============================================================================
@@ -277,7 +296,7 @@ def IsOverweightThreshold(ratio=0.90):
 
 
 def UnloadGoldFromBackpack(bp=None, target_bag_serial=None, max_passes=4):
-        """Moves all gold coins (0x0EED) in backpack into goldBagSerial (0x400F9448)."""
+        """Moves all gold coins (0x0EED) in backpack into goldBagSerial (0x40DB91BB)."""
         if target_bag_serial is None:
                 target_bag_serial = goldBagSerial
         if bp is None:
@@ -361,6 +380,85 @@ def UnloadGemsFromBackpack(bp, target_bag_serial, max_passes=3):
         return GetTotalRareGemCountInBackpack(bp) == 0
 
 
+def FindScissors(container):
+        """Return the first scissors found in `container` (a backpack item or a bag serial),
+        matching any known scissors graphic. Scissors ship under more than one ID, so search all."""
+        if not container:
+            return None
+        for sid in scissorsItemIDs:
+            found = API.FindType(sid, container)
+            if found:
+                return found
+        return None
+
+def CutHidesToLeather(max_cuts=60, store=True):
+        """
+        Cuts every uncut hide in the backpack into leather using scissors (reduces weight).
+        Reuses the proven BOD cutting pattern (UseObject(scissors) -> WaitForTarget -> Target(hide)).
+
+        store=True  : after cutting, deposit the resulting leather into CRAFTING_RESOURCES_BAG.
+                      Use this at home, where the bag is reachable.
+        store=False : just cut and leave the leather in the backpack. Use this in the field
+                      right after a loot - the crafting bag is not reachable away from home.
+
+        No-ops silently when there are no hides to cut. Returns the number of hides cut.
+        """
+        bp = GetBackpack()
+        if not bp:
+            return 0
+
+        def _hide_units():
+            return sum(CountTypeInContainer(hid, bp) for hid in hideItemIDs)
+
+        total_start = _hide_units()
+        if total_start == 0:
+            return 0
+
+        # Locate scissors (backpack first; else crafting bag only when at home). Bring to backpack.
+        scissors = FindScissors(bp) or (FindScissors(CRAFTING_RESOURCES_BAG) if store else None)
+        if not scissors:
+            if store:
+                api.SysMsg(f"Cut Leather: {total_start} hide(s) in backpack but no scissors found - cannot cut.", 33)
+            return 0
+        if getattr(scissors, "Container", None) != bp:
+            API.MoveItem(scissors.Serial, bp, 1)
+            API.Pause(0.75)
+
+        cuts = 0
+        for _ in range(max_cuts):
+            if getattr(api, "StopRequested", False) or not botActive or getattr(getattr(api, "Player", None), "IsDead", False):
+                break
+            target_hide = None
+            for hid in hideItemIDs:
+                target_hide = API.FindType(hid, bp)
+                if target_hide:
+                    break
+            if not target_hide:
+                break
+            API.CancelTarget()
+            API.UseObject(scissors.Serial)
+            if API.WaitForTarget(timeout=2.0):
+                API.Target(target_hide.Serial)
+                API.Pause(1.0)
+                cuts += 1
+            else:
+                api.SysMsg("Cut Leather: Timed out waiting for cut target; stopping.", 33)
+                break
+
+        stored = 0
+        if store and cuts:
+            for lid in leatherItemIDs:
+                moved = MoveAllTypeFromBackpackToContainer(lid, bp, CRAFTING_RESOURCES_BAG, "Leather")
+                if isinstance(moved, int):
+                    stored += moved
+
+        if cuts:
+            if store and stored:
+                api.SysMsg(f"Cut Leather: cut {cuts} hide(s), stored {stored} leather in crafting bag.", 65)
+            else:
+                api.SysMsg(f"Cut Leather: cut {cuts} hide(s) into leather (weight reduced).", 48)
+        return cuts
+
 def MoveAllTypeFromBackpackToContainer(graphic, bp, dest_serial, label="item", keep_count=0):
         """Moves matching items in the backpack into dest_serial while retaining `keep_count` items in backpack."""
         if hasattr(API, "FindTypeAll"):
@@ -383,6 +481,16 @@ def MoveAllTypeFromBackpackToContainer(graphic, bp, dest_serial, label="item", k
             api.SysMsg(f"Tinker WARNING: {remaining - keep_count} extra {label}(s) remained in backpack (supply bag may be full or unreachable).", 33)
             return False
         return True
+
+
+def OffloadLeatherToBag(bp=None):
+        """Move all cut leather (graphic CUT_LEATHER_ID = 0x1081, any hue) out of the backpack into
+        the dedicated LEATHER_BAG. Called at home when unloading loot. No-ops if there's nothing to move."""
+        bp = bp or GetBackpack()
+        if not bp:
+            return
+        if CountTypeInContainer(CUT_LEATHER_ID, bp) > 0:
+            MoveAllTypeFromBackpackToContainer(CUT_LEATHER_ID, bp, LEATHER_BAG, "Cut Leather")
 
 
 def EnsureToolRetainedInBackpack(graphic, bp, supply_bag_serial, label="tool"):
@@ -502,7 +610,7 @@ def HasWeaponSkillAbove30():
 
 
 def RunToTile(x, y, z=None, exact=False, use_walk=False):
-        global stuckPosCounter, lastStepPos, lastPathfindDest
+        global stuckPosCounter, lastStepPos, lastPathfindDest, pfAvoidDest, pfAvoidUntil, pfLastMovePos, pfLastMoveTime
         currentPos = (api.Player.X, api.Player.Y)
     
         # Exact-arrival final approach: TazUO's client pathfinder stops a tile or two
@@ -527,23 +635,78 @@ def RunToTile(x, y, z=None, exact=False, use_walk=False):
         elif hasattr(API, "Pathfind"):
             is_pathfinding = getattr(API, "Pathfinding", None)
             already_active = is_pathfinding() if callable(is_pathfinding) else bool(is_pathfinding)
-    
-            if not already_active or lastPathfindDest != (x, y) or CheckTimer('pathfindTimer'):
-                if currentPos == lastStepPos:
-                    stuckPosCounter += 1
-                else:
-                    stuckPosCounter = 0
-                lastStepPos = currentPos
-                lastPathfindDest = (x, y)
-                if z is not None:
+
+            dest = (x, y)
+            if dest != lastPathfindDest:
+                # New leg: restart the client-pathfinder stall timer for this destination.
+                pfLastMovePos = None
+                pfLastMoveTime = 0.0
+
+            # Time-based stall detection for the client pathfinder (independent of the
+            # tick counter used by the directional fallback below).
+            if currentPos != pfLastMovePos:
+                pfLastMovePos = currentPos
+                pfLastMoveTime = time.time()
+            elif pfLastMoveTime == 0.0:
+                pfLastMoveTime = time.time()
+            stalled = (time.time() - pfLastMoveTime) > PF_STALL_SEC
+
+            avoiding = (pfAvoidDest == dest and time.time() < pfAvoidUntil)
+            trust_client = False
+
+            if not avoiding:
+                # (Re)issue the client pathfinder when starting a fresh leg, when the
+                # destination changed, or on a periodic refresh. Pathfind RETURNS whether
+                # it found a route -- that return value is exactly what we used to ignore,
+                # and ignoring it is what left the character frozen at unreachable tiles.
+                if not already_active or lastPathfindDest != dest or CheckTimer('pathfindTimer'):
+                    ok = False
                     try:
-                        api.Pathfind(x, y, z)
+                        ok = bool(api.Pathfind(x, y, z) if z is not None else api.Pathfind(x, y))
                     except TypeError:
-                        api.Pathfind(x, y)
+                        try:
+                            ok = bool(api.Pathfind(x, y))
+                        except Exception:
+                            ok = False
+                    except Exception:
+                        ok = False
+                    lastPathfindDest = dest
+                    SetTimer('pathfindTimer', 0.85)
+                    if not ok:
+                        if z is None:
+                            # No route to this destination (out of range / blocked): the
+                            # client would just stand here holding us. Run directly toward
+                            # the tile instead, and retry the pathfinder after a cooldown.
+                            pfAvoidDest = dest
+                            pfAvoidUntil = time.time() + PF_AVOID_RETRY_SEC
+                            try:
+                                _sm = getattr(API, "SysMsg", None) or getattr(api, "SysMsg", None)
+                                if callable(_sm):
+                                    _sm(f"Pathfinder: no route to ({x},{y}); running directly.", 33)
+                            except Exception:
+                                pass
+                    else:
+                        trust_client = True
                 else:
-                    api.Pathfind(x, y)
-                SetTimer('pathfindTimer', 0.85)
-            return
+                    trust_client = already_active
+
+            # Stalled? Client claims to be pathfinding but we haven't moved in a while.
+            if trust_client and stalled:
+                trust_client = False
+                if z is None:
+                    pfAvoidDest = dest
+                    pfAvoidUntil = time.time() + PF_AVOID_RETRY_SEC
+
+            if trust_client:
+                return  # client pathfinder is moving us; nothing more to do this tick
+
+            # Not trusting the client (no route / in cooldown / stalled): stop it from
+            # holding the character, then fall through to directional running below.
+            try:
+                if hasattr(API, "CancelPathfinding") and API.Pathfinding():
+                    API.CancelPathfinding()
+            except Exception:
+                pass
     
         # Fallback directional run if Pathfind is unavailable
         if currentPos == lastStepPos:
@@ -669,29 +832,87 @@ def StepOneTileToward(target_x, target_y):
             api.Run(stepDir)
 
 
-def PathfindToHomeCoord(target_x, target_y, target_z, timeout_sec=25.0):
-        """Directly pathfinds onto the exact home coordinate (X, Y, Z)."""
-        global stuckPosCounter
-        stuckPosCounter = 0
-        api.SysMsg(f"Pathfinding to exact home coordinate ({target_x}, {target_y}, {target_z})...", 65)
-    
-        start_time = time.time()
-        while not api.StopRequested and botActive and not api.Player.IsDead:
-            if api.Player.X == target_x and api.Player.Y == target_y:
-                api.SysMsg(f"Arrived at exact home coordinate ({api.Player.X}, {api.Player.Y}, {api.Player.Z}).", 65)
-                return True
-            if time.time() - start_time > timeout_sec:
-                api.SysMsg(f"Timed out pathfinding to ({target_x}, {target_y}, {target_z}).", 33)
-                return False
-    
-            if Distance(api.Player.X, api.Player.Y, target_x, target_y) == 1:
-                StepOneTileToward(target_x, target_y)
-                api.Pause(0.35)
-            else:
-                RunToTile(target_x, target_y, target_z)
-                api.Pause(0.2)
-    
-        return False
+def GetHomeBagWaypoint():
+    """Resolve the home drop-off (bag) location from the '[...Bleu Castle]' rail.
+
+    The old hardcoded home coordinate is gone. The single source of
+    truth is now the [Tokuno - Bleu Castle] route in _Rail/ -- its FINAL waypoint
+    is where you stand to unload. Returns (x, y, z) or None if not found."""
+    base = os.path.dirname(os.path.abspath(__file__))          # .../_Utils
+    rail_dir = os.path.join(os.path.dirname(base), "_Rail")     # .../_Rail
+    if not os.path.isdir(rail_dir):
+        return None
+    for fname in sorted(os.listdir(rail_dir)):
+        low = fname.lower()
+        if not (low.startswith("rail_") and low.endswith(".txt")):
+            continue
+        try:
+            with open(os.path.join(rail_dir, fname), "r", encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+        current_area = None
+        blue_wps = []
+        for raw in lines:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                current_area = line[1:-1].strip()
+                continue
+            if current_area is None or "bleu castle" not in current_area.lower():
+                continue
+            up = line.upper()
+            if up.startswith("BOX:") or up.startswith("AFTER:"):
+                continue
+            kw = line.split("#", 1)[0].strip().lower()
+            if kw in ("home", "recall_home", "recall", "repeat", "loop", "unload", "deploy"):
+                continue
+            parts = [p2.strip() for p2 in line.split("#", 1)[0].replace(";", ",").split(",")]
+            try:
+                x, y = int(float(parts[0])), int(float(parts[1]))
+                z = int(float(parts[2])) if len(parts) > 2 else 0
+            except (ValueError, IndexError):
+                continue
+            blue_wps.append((x, y, z))
+        if blue_wps:
+            return blue_wps[-1]
+    return None
+
+
+def PathfindToHomeCoord(target_x=None, target_y=None, target_z=None, timeout_sec=25.0):
+    """Pathfind onto the home drop-off (bag) location.
+
+    By default the destination is resolved from the '[...Bleu Castle]' rail in
+    _Rail/ (its final waypoint = where you unload). Pass explicit coords to override."""
+    if target_x is None or target_y is None:
+        wp = GetHomeBagWaypoint()
+        if not wp:
+            api.SysMsg("PathfindToHomeCoord: no '[...Bleu Castle]' rail found in _Rail/; cannot resolve home bag location.", 33)
+            return False
+        target_x, target_y, target_z = wp
+    target_z = int(target_z or 0)
+    global stuckPosCounter
+    stuckPosCounter = 0
+    api.SysMsg(f"Pathfinding to home drop-off ({target_x}, {target_y}, {target_z})...", 65)
+
+    start_time = time.time()
+    while not api.StopRequested and botActive and not api.Player.IsDead:
+        if api.Player.X == target_x and api.Player.Y == target_y:
+            api.SysMsg(f"Arrived at home drop-off ({api.Player.X}, {api.Player.Y}, {api.Player.Z}).", 65)
+            return True
+        if time.time() - start_time > timeout_sec:
+            api.SysMsg(f"Timed out pathfinding to home drop-off ({target_x}, {target_y}, {target_z}).", 33)
+            return False
+
+        if Distance(api.Player.X, api.Player.Y, target_x, target_y) == 1:
+            StepOneTileToward(target_x, target_y)
+            api.Pause(0.35)
+        else:
+            RunToTile(target_x, target_y, target_z)
+            api.Pause(0.2)
+
+    return False
 
 
 def WalkToMobile(mobile, max_dist=2, timeout_sec=8.0):
@@ -873,6 +1094,60 @@ def HandleHealing():
         return False
 
 
+def GetPetBodyguard():
+    """
+    Return the closest friendly 'Hiryu' bodyguard pet (ApiMobile), or None.
+    Uses the friend filter so a wild Lesser Hiryu enemy is never mistaken for the tamed pet.
+    """
+    try:
+        mobiles = API.GetAllMobiles(isFriend=True, distance=15) or []
+    except Exception:
+        return None
+    candidates = [m for m in mobiles if "hiryu" in str(getattr(m, "Name", "")).lower()]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda m: getattr(m, "Distance", 99))
+
+def HandlePetHealing():
+    """
+    Tends the Hiryu bodyguard pet (Knight / Miner / Lumberjack) with pure-Chivalry
+    spells. These melee roles have no Magery, so there is no Greater Heal / Cure
+    fallback:
+      - If poisoned -> Cleanse by Fire (Chivalry).
+      - If HP below petHealThresholdPct -> Close Wounds (Chivalry).
+    Returns True if a spell was cast this tick (caller should let the cast finish).
+    """
+    pet = GetPetBodyguard()
+    if not pet:
+        return False
+
+    hits_max = getattr(pet, "HitsMax", 0) or 0
+    hits = getattr(pet, "Hits", 0) or 0
+    mana = getattr(API.Player, "Mana", 0)
+    chivalry = GetSkill('Chivalry')
+
+    # 1. Poison is urgent: cleanse it first (Chivalry).
+    if getattr(pet, "IsPoisoned", False) and CheckTimer('petCureTimer'):
+        if chivalry >= 35.0 and mana >= 10:
+            API.CancelTarget()
+            API.CastSpell('Cleanse by Fire')
+            if API.WaitForTarget(timeout=2.0):
+                API.Target(pet.Serial)
+            SetTimer('petCureTimer', petCureCooldownSec)
+            return True
+
+    # 2. Low HP: Close Wounds (Chivalry). No Magery fallback for these roles.
+    if hits_max and hits < (hits_max * petHealThresholdPct) and CheckTimer('petHealTimer'):
+        if chivalry >= 35.0 and mana >= 10:
+            API.CancelTarget()
+            API.CastSpell('Close Wounds')
+            if API.WaitForTarget(timeout=2.0):
+                API.Target(pet.Serial)
+            SetTimer('petHealTimer', petHealCooldownSec)
+            return True
+
+    return False
+
 def HandleSpellsAndAbilities(target):
         chivalrySkillValue = GetSkill('Chivalry')
         bushidoSkillObj = api.GetSkill('Bushido')
@@ -923,9 +1198,47 @@ def HandleSpellsAndAbilities(target):
                     api.Pause(0.15)
 
 
+def NoteTarget(serial, x, y):
+    """Record the current combat target so IsWaitingForLoot can hold near its corpse after it dies.
+
+    Combat roles call this each loop while engaging a target. When that target later dies,
+    IsWaitingForLoot starts the lootWaitTimer and holds position for autoloot to finish.
+    """
+    global lastTargetSerial, lastTargetPos
+    if serial:
+        lastTargetSerial = serial
+        lastTargetPos = (x, y)
+
+
+def FieldCutHides(check_interval=3.0):
+        """Continuously cut hides autoloooted into the backpack while in the field (all of them),
+        reducing weight. The resulting leather stays in the pack and is offloaded to LEATHER_BAG
+        only when the character arrives home. Throttled to at most once per check_interval seconds
+        so it can be called from the main loop every tick. Called for every role."""
+        if not CheckTimer('fieldCutCheck'):          # timer still counting -> skip this tick
+            return
+        SetTimer('fieldCutCheck', check_interval)
+
+        bp = GetBackpack()
+        if not bp:
+            return
+
+        h_by_id = {h: CountTypeInContainer(h, bp) for h in hideItemIDs}
+        hides = sum(h_by_id.values())
+        if hides > 0:
+            scissors = FindScissors(bp)
+            if not scissors:
+                if CheckTimer('cutNoScissorsWarn'):  # expired -> time to warn again
+                    SetTimer('cutNoScissorsWarn', 60.0)
+                    api.SysMsg(f"Cut Leather: {hides} hide(s) in pack but NO scissors on you - keep a pair in your backpack to auto-cut in the field.", 33)
+            else:
+                CutHidesToLeather(max_cuts=200, store=False)   # cut every hide in the pack (leather offloaded at home)
+
 def IsWaitingForLoot(mobs):
         """Detects if our previous target just died and holds near the corpse for autoloot."""
         global lastTargetSerial, lastTargetPos
+
+        FieldCutHides()   # continuously cut autoloooted hides in the pack (throttled internally)
     
         if lastTargetSerial != 0:
             prevMob = FindObjectSafe(lastTargetSerial) or next((m for m in (api.GetAllMobiles() or []) if m.Serial == lastTargetSerial), None)
@@ -941,7 +1254,9 @@ def IsWaitingForLoot(mobs):
                 if lastTargetPos and Distance(api.Player.X, api.Player.Y, lastTargetPos[0], lastTargetPos[1]) > 2:
                     RunToTile(lastTargetPos[0], lastTargetPos[1])
                 return True
-    
+
+
+
         return False
 
 
@@ -1512,7 +1827,7 @@ def DisposeNonExceptionalItem(item, profession):
     
         # For cloth Tailor items, cutting with scissors recycles cloth immediately
         bp = GetBackpack()
-        scissors = api.FindType(scissorsItemID, bp)
+        scissors = FindScissors(bp)
         if profession == "tailor" and scissors:
             api.CancelTarget()
             api.UseObject(scissors.Serial)
@@ -1555,6 +1870,31 @@ def GetRunebookByName(namePrefix):
         return None
 
 
+def GetHomeRunebook():
+        """Finds the HOME runebook.
+
+        The home book is named 'Bleu' and its first rune is 'Castle' (home).
+        The old book was named 'Bleu Bases'; that name has been phased out, so we
+        now match on 'bleu'. We prefer an exact base-name match on 'bleu' so a
+        stray 'Bleu Bases' / other 'Bleu ...' book can't be picked by accident,
+        then fall back to a plain substring match.
+        """
+        books = FindAllRunebooksInBackpack()
+        # Pass 1: exact base-name match on 'bleu' (most precise).
+        for book in books:
+            full_text = GetItemFullText(book)
+            if not full_text:
+                continue
+            name_line = full_text.replace("\r", " ").split("\n")[0].strip().lower()
+            if name_line == "bleu":
+                return book
+        # Pass 2: substring match on 'bleu' (catches 'Bleu Bases', 'Bleu Castle', etc.).
+        for book in books:
+            if "bleu" in GetItemFullText(book).lower():
+                return book
+        return None
+
+
 def GetHuntingRunebooks(debug=False):
         """Finds all runebooks named 'Hunting ...' in the backpack (inactive until ENABLE_HUNTING_RUNEBOOK_RECALL = True)."""
         raw_books = FindAllRunebooksInBackpack()
@@ -1573,14 +1913,15 @@ def GetHuntingRunebooks(debug=False):
 
 
 def RecallHomeUsingBook():
-        """Recalls home using the 'Bleu Bases' runebook (Magery Recall preferred, Chivalry Sacred Journey fallback)."""
-        homeBook = GetRunebookByName("Bleu Bases")
+        """Recalls home using the 'Bleu' runebook (first rune = 'Castle' = home).
+        Magery Recall preferred, Chivalry Sacred Journey fallback."""
+        homeBook = GetHomeRunebook()
         if not homeBook:
             EnsureBackpackOpened()
-            homeBook = GetRunebookByName("Bleu Bases")
+            homeBook = GetHomeRunebook()
     
         if not homeBook:
-            api.SysMsg('ERROR: "Bleu Bases" runebook not found in backpack!', 33)
+            api.SysMsg('ERROR: Home runebook ("Bleu") not found in backpack!', 33)
             return False
     
         useMagery = (GetSkill('Magery') >= 40.0)
@@ -1589,12 +1930,19 @@ def RecallHomeUsingBook():
             api.SysMsg(f"Waiting for Mana ({api.Player.Mana}/{requiredMana}) to Recall home...", 48)
             while not api.StopRequested and api.Player.Mana < requiredMana and botActive and not api.Player.IsDead:
                 if len(GetAggressiveMobs()) > 0:
-                    if characterRole == "Miner":
-                        HandleMinerDefense()
-                    elif characterRole in ["Discord Mage", "Mage"]:
-                        HandleMageCombat()
+                    # In the modular layout, `characterRole` and the combat handlers live on the
+                    # role instance (bound in Automation.main), not in Utils' globals. Resolve them
+                    # defensively so an unbound name degrades to "just wait for mana" instead of
+                    # raising NameError while we stand at home full of gold.
+                    _role = globals().get("characterRole", "")
+                    if _role == "Miner":
+                        _handler = globals().get("HandleMinerDefense")
+                    elif _role in ("Discord Mage", "Mage"):
+                        _handler = globals().get("HandleMageCombat")
                     else:
-                        HandleWeaponCombat()
+                        _handler = globals().get("HandleWeaponCombat")
+                    if callable(_handler):
+                        _handler()
                 api.Pause(0.5)
     
         api.CancelTarget()
@@ -1709,8 +2057,10 @@ def HandleCombatOverweightRecall(instance):
         if hasattr(instance, 'wasInCombat'): instance.wasInCombat = False
         
         if RecallHomeUsingBook():
-                PathfindToHomeCoord(HOME_DEST_X, HOME_DEST_Y, HOME_DEST_Z, timeout_sec=25.0)
+                PathfindToHomeCoord(timeout_sec=25.0)
                 UnloadGoldFromBackpack(bp, goldBagSerial, max_passes=4)
+                CutHidesToLeather(max_cuts=200, store=False)   # cut every remaining hide at home (leaves leather in pack)
+                OffloadLeatherToBag(bp)                        # move all cut leather (0x1081) into the dedicated Leather Bag
         
                 if ENABLE_HUNTING_RUNEBOOK_RECALL:
                         huntingBooks = GetHuntingRunebooks()

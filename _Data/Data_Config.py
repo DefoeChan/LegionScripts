@@ -4,7 +4,10 @@ provocationCooldownSec = 10.2
 bandageCooldownSec = 11.0      
 chivHealCooldownSec = 2.5      
 bushidoSpellCooldownSec = 2.0  
-lootDelaySec = 2.0                  # Seconds to wait near a fresh corpse for autoloot to finish
+lootDelaySec = 5.0                  # Seconds to wait near a fresh corpse for autoloot to finish
+petHealThresholdPct = 0.80          # Heal the Hiryu pet when its HP drops below this fraction of max
+petHealCooldownSec = 3.0            # Cooldown between pet heals (Chivalry / Greater Heal)
+petCureCooldownSec = 4.0            # Cooldown between pet poison cures
 blacksmithCheckIntervalSec = 300.0  # Check ore/tool/pickaxe/pen/tongs/sewing/fletching/carpentry bags once every 5 minutes
 bodCheckIntervalSec = 1860.0        # Check Blacksmith & Tailor vendors for BOD offers every 31 minutes (1860 sec)
 SKIP_MISSING_COLORED_MATS = True    # Skip BODs requiring colored ingots/leather if not stocked in CRAFTING_RESOURCES_BAG
@@ -18,10 +21,8 @@ MAGE_MAX_CAST_DIST = 8              # Move closer only if target is > 8 tiles aw
 # Combat Runebook Recall Toggle (keep False until "Hunting ..." runebooks are created)
 ENABLE_HUNTING_RUNEBOOK_RECALL = False
 
-# Direct Home Destination Coordinates after recalling home
-HOME_DEST_X = 765
-HOME_DEST_Y = 1160
-HOME_DEST_Z = 25
+# Home drop-off (bag) location is read from the '[Tokuno - Bleu Castle]' rail in
+# _Rail/ (see Utils.GetHomeBagWaypoint). No hardcoded coordinate here.
 
 # Stock Targets
 PICKAXE_STOCK_TARGET = 100

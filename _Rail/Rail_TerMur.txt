@@ -18,8 +18,10 @@
 BOX: 800,800 860,860
 820,820
 830,830
+Repeat
 
 [TerMur - Dungeon (dungeon side)]
 BOX: 1700,1700 1760,1760
 1710,1710
 1720,1720
+Repeat

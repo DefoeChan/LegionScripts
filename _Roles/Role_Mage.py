@@ -66,6 +66,9 @@ class Role_Mage(RoleBase):
                     return
             else:
                 chaseStartTime = time.time()
+
+        # Record the live target so IsWaitingForLoot holds near its corpse for autoloot after the kill
+        Utils.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
     
         # 3. Always Honor the target first if it is at full health
         TryHonorFullHealthTarget(targetToAttack)

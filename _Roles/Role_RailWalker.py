@@ -28,15 +28,27 @@ class Role_RailWalker(RoleBase):
                             Z is optional -- OMIT it for normal ground-level rails.
                             Only give a Z when the waypoint really sits on another
                             floor (e.g. 894,1093,26 = Bleu Castle's upper level).
+        Home / Repeat / Unload   <- OPTIONAL: put one of these words on the LAST line
+                            of a rail to say what to do when that rail finishes:
+                              Home    recall home (Bleu Bases book -> Bleu Castle)
+                              Repeat  restart this same rail from WP #1
+                              Unload  unload loot at home, then recall to a dungeon
+                                      farming spot (a "Hunting ..." runebook)
+                            Omit it to keep the old behavior (stop / LOOP_RAIL).
 
     A single facet file can hold MANY named rails. UO stores dungeons on the far side of
     the SAME map.mul as their surface world, so you cannot tell "Britain" from "Despise"
     by map id alone -- each route gets its own [Area] name instead.
 
-    ACTIVATION: a rail only STARTS when your character walks into its BOX. This keeps
-    the walker from pathfinding across the facet to some far-away waypoint. Once active,
-    the rail is NOT dropped if you walk outside the box -- waypoints may sit just beyond
-    it (e.g. the last WP past a gate). The rail ends when its final waypoint is reached.
+    ACTIVATION: a rail only STARTS when your character walks into its BOX, and it ALWAYS
+    begins at the FIRST waypoint and is walked in order (1 -> 2 -> 3 ...), no matter where
+    inside the box you are standing -- so put the BOX near WP #1 and the route runs forward
+    from where you start. This keeps the walker from pathfinding across the facet to a
+    far-away waypoint before it has begun. Once active, the rail is NOT dropped if you walk
+    outside the box -- waypoints may sit just beyond it (e.g. the last WP past a gate). The
+    rail ends when its final waypoint is reached. Combat pauses the walk; when no hostile
+    mobs remain (unreachable ones are temp-ignored) the walker resumes toward the SAME
+    waypoint it was heading for.
 
     Movement reuses the shared Utils.RunToTile() helper, so it paths exactly like your
     Miner/Mage/Knight do (TazUO client pathfinder with built-in stuck recovery).
@@ -45,7 +57,7 @@ class Role_RailWalker(RoleBase):
     # --- tuning knobs ------------------------------------------------- #
     ARRIVE_RADIUS_EXACT = 0    # other facets: must stand on the exact WP tile
     ARRIVE_RADIUS_FELUCCA = 1  # Felucca only: 3x3 around the WP is fine (Chebyshev)
-    WP_TIMEOUT_TICKS = 75      # ~15s; skip a waypoint we cannot reach after this long
+    WP_TIMEOUT_TICKS = 75      # ~15s WITHOUT progress; skip a waypoint only when stuck this long
     LOOP_RAIL = False      # True = restart the rail from WP#0 when it ends; False = stop
 
     def __init__(self, api):
@@ -60,10 +72,16 @@ class Role_RailWalker(RoleBase):
         self.active_area = ""
         self.active_waypoints = []
         self.wp_index = -1
+        self.active_after = None    # trailing keyword of the active rail (home/repeat/unload)
 
         # Loop / state tracking.
         self.last_map = -1          # forces a load on the very first tick
-        self._wp_wait = 0           # ticks spent waiting on the current waypoint
+        # _wp_wait counts ticks WITHOUT progress toward the current waypoint (a truly
+        # stuck path), NOT total time -- so a long leg to a far waypoint may keep walking.
+        self._wp_wait = 0
+        self._wp_target = None      # (tx, ty) we are currently walking to
+        self._wp_last_dist = None   # distance to that target last tick (progress check)
+        self.deploy_rune_index = 1  # rotating "Hunting ..." spot used by the Unload action
 
     # ------------------------------------------------------------------ #
     #  Lifecycle
@@ -92,6 +110,9 @@ class Role_RailWalker(RoleBase):
         self.active_waypoints = []
         self.wp_index = -1
         self._wp_wait = 0
+        self._wp_target = None
+        self._wp_last_dist = None
+        self.active_after = None
 
         if self.facet_name == "unknown":
             self.api.SysMsg("Rail Walker: Unknown facet, standing by.", 33)
@@ -146,6 +167,10 @@ class Role_RailWalker(RoleBase):
                         else:
                             self.api.SysMsg(f"Rail Walker: Bad BOX line in [{current_area}]: {line}", 33)
                         continue
+                    after_kw = self._parse_after(line)
+                    if after_kw is not None:
+                        areas[current_area]["after"] = after_kw
+                        continue
                     x, y, z = self._parse_waypoint(line)
                     if x is not None:
                         wp = {"X": x, "Y": y}
@@ -182,6 +207,26 @@ class Role_RailWalker(RoleBase):
             return x, y, z
         except ValueError:
             return None, None, None
+
+    @staticmethod
+    def _parse_after(line):
+        """Parse an optional trailing keyword line: Home / Repeat / Unload.
+
+        Accepts a bare word or 'AFTER: <word>', case-insensitive. Returns the
+        normalised keyword ('home'/'repeat'/'unload'), or None if the line is not
+        one of them (so numeric waypoint lines fall through untouched).
+        """
+        text = line.split("#", 1)[0].strip()
+        if text.upper().startswith("AFTER:"):
+            text = text[6:].strip()
+        key = text.lower()
+        if key in ("home", "recall_home", "recall"):
+            return "home"
+        if key in ("repeat", "loop"):
+            return "repeat"
+        if key in ("unload", "deploy"):
+            return "unload"
+        return None
 
     @staticmethod
     def _parse_box(text):
@@ -221,31 +266,28 @@ class Role_RailWalker(RoleBase):
         # final WP past a gate/bridge); we keep walking until the last WP is reached.
 
         # Pick a rail to walk when we have no active one: only rails whose box contains us.
+        # A rail ALWAYS starts at its FIRST waypoint and is walked in order (1 -> 2 -> 3 ...),
+        # regardless of where inside the box we happen to be standing.
         if self.wp_index == -1 or not self.active_waypoints:
-            area, wps, idx = self._find_rail_at_position()
-            if idx != -1:
+            area, wps = self._find_rail_at_position()
+            if wps:
                 self.active_area = area
                 self.active_waypoints = wps
-                self.wp_index = idx
+                self.wp_index = 0          # always start from the first waypoint
                 self._wp_wait = 0
+                self._wp_target = None
+                self._wp_last_dist = None
+                self.active_after = self.facet_areas.get(area, {}).get("after")
                 self.api.SysMsg(
                     f"Rail Walker: On [{self.facet_name}]. [{area}] "
-                    f"(WP #{idx + 1}/{len(wps)})",
+                    f"(WP #1/{len(wps)})",
                     65
                 )
             return
 
-        # Reached the end of this rail.
+        # Reached the end of this rail -- do whatever its trailing keyword says.
         if self.wp_index >= len(self.active_waypoints):
-            if self.LOOP_RAIL and self.active_area:
-                self.api.SysMsg(f"Rail Walker: Looping [{self.active_area}] from start.", 48)
-                self.wp_index = 0
-                self._wp_wait = 0
-            else:
-                self.api.SysMsg(f"Rail Walker: Finished rail [{self.active_area}].", 48)
-                self.active_area = ""
-                self.active_waypoints = []
-                self.wp_index = -1
+            self._handle_rail_finished()
             return
 
         target = self.active_waypoints[self.wp_index]
@@ -270,29 +312,134 @@ class Role_RailWalker(RoleBase):
         Utils.RunToTile(tx, ty, z=tz, exact=(self.facet_name != "Felucca"),
                         use_walk=(self.facet_name == "Felucca"))
 
-        # Give up on an unreachable waypoint after a while and skip to the next.
-        self._wp_wait += 1
+        # Give up ONLY when we are genuinely stuck, never on a fixed wall-clock timer.
+        # We keep the SAME target across combat interruptions -- the Knight only calls us
+        # once no hostile mobs remain (unreachable ones are temp-ignored), so a fight just
+        # pauses the walk and we resume toward this same waypoint afterwards:
+        #   new target  -> fresh baseline | closer  -> progress, reset
+        #   farther     -> combat detour, re-baseline (do NOT count as stuck)
+        #   flat dist   -> no movement this tick -> count toward "stuck"
+        cur_dist = Utils.Distance(px, py, tx, ty)
+        if self._wp_target != (tx, ty):
+            self._wp_target = (tx, ty)
+            self._wp_last_dist = cur_dist
+            self._wp_wait = 0
+        elif cur_dist < self._wp_last_dist:
+            self._wp_last_dist = cur_dist
+            self._wp_wait = 0          # moving closer -> not stuck
+        elif cur_dist > self._wp_last_dist:
+            self._wp_last_dist = cur_dist
+            self._wp_wait = 0          # pushed back by combat -> re-baseline, keep target
+        else:
+            self._wp_wait += 1         # flat distance == no progress this tick
+
         if self._wp_wait >= self.WP_TIMEOUT_TICKS:
             self.api.SysMsg(
-                f"Rail Walker: Could not reach WP #{self.wp_index + 1} ({tx},{ty}); skipping.", 33
+                f"Rail Walker: Stuck at WP #{self.wp_index + 1} ({tx},{ty}); skipping.", 33
             )
             self.wp_index += 1
             self._wp_wait = 0
+            self._wp_target = None
+
+    # ------------------------------------------------------------------ #
+    #  Post-rail actions (the trailing Home / Repeat / Unload keyword)
+    # ------------------------------------------------------------------ #
+    def _handle_rail_finished(self):
+        """Decide what to do once the active rail's last waypoint is reached,
+        based on the keyword written at the end of that rail in its file."""
+        action = (self.active_after or "").lower()
+
+        if action == "repeat":
+            # Restart this same rail from the first waypoint.
+            self.api.SysMsg(f"Rail Walker: [{self.active_area}] -> REPEAT from WP #1.", 48)
+            self.wp_index = 0
+            self._wp_wait = 0
+            return
+
+        if action == "home":
+            self.api.SysMsg(f"Rail Walker: [{self.active_area}] finished -> recalling HOME (Bleu Castle).", 65)
+            self._clear_active_rail()
+            self._recall_home()
+            return
+
+        if action == "unload":
+            self.api.SysMsg(f"Rail Walker: [{self.active_area}] finished -> UNLOAD + deploy to a dungeon farming spot.", 65)
+            self._clear_active_rail()
+            self._unload_and_deploy()
+            return
+
+        # No keyword: legacy behavior (loop if LOOP_RAIL, else stop).
+        if self.LOOP_RAIL and self.active_area:
+            self.api.SysMsg(f"Rail Walker: Looping [{self.active_area}] from start.", 48)
+            self.wp_index = 0
+            self._wp_wait = 0
+        else:
+            self.api.SysMsg(f"Rail Walker: Finished rail [{self.active_area}].", 48)
+            self._clear_active_rail()
+
+    def _clear_active_rail(self):
+        """Drop the active rail so the walker stands by until a new box is entered."""
+        self.active_area = ""
+        self.active_waypoints = []
+        self.wp_index = -1
+        self._wp_wait = 0
+        self._wp_target = None
+        self._wp_last_dist = None
+        self.active_after = None
+
+    def _recall_home(self):
+        """Recall home (Bleu book) and walk to the Bleu Castle drop-off."""
+        if Utils.RecallHomeUsingBook():
+            Utils.PathfindToHomeCoord(timeout_sec=25.0)
+            self.api.SysMsg("Rail Walker: At home (Bleu Castle). Standing by.", 65)
+
+    def _unload_and_deploy(self):
+        """Recall home, unload combat loot, then recall to a dungeon farming spot."""
+        bp = Utils.GetBackpack()
+        if not Utils.RecallHomeUsingBook():
+            self.api.SysMsg("Rail Walker: UNLOAD could not recall home; will retry on the next rail.", 33)
+            return
+        Utils.PathfindToHomeCoord(timeout_sec=25.0)
+
+        # Unload combat loot (gold + rare gems).
+        if Utils.GetTotalGoldCountInBackpack(bp) > 0:
+            Utils.UnloadGoldFromBackpack(bp, Utils.goldBagSerial, max_passes=4)
+        if Utils.GetTotalRareGemCountInBackpack(bp) > 0:
+            Utils.UnloadGemsFromBackpack(bp, Utils.CRAFTING_RESOURCES_BAG, max_passes=3)
+
+        # Cut every hide looted from mobs, then offload all cut leather (0x1081) to the secured Leather Bag at home.
+        Utils.CutHidesToLeather(max_cuts=200, store=False)   # cut all hides; leave leather in pack
+        Utils.OffloadLeatherToBag(bp)                        # move all 0x1081 into LEATHER_BAG (secured bag at home)
+
+        # Deploy to a dungeon farming spot via the "Hunting ..." runebooks.
+        huntingBooks = Utils.GetHuntingRunebooks() if Utils.ENABLE_HUNTING_RUNEBOOK_RECALL else []
+        if huntingBooks:
+            maxRunes = len(huntingBooks) * 16
+            self.deploy_rune_index = (self.deploy_rune_index % maxRunes) + 1
+            self.api.SysMsg(f"Rail Walker: Deploying to dungeon farming spot #{self.deploy_rune_index}.", 65)
+            Utils.RecallToHuntingSpot(self, self.deploy_rune_index, requiredMana=20)
+        else:
+            self.api.SysMsg(
+                "Rail Walker: Unloaded at home. Deploy recall not active "
+                "(set ENABLE_HUNTING_RUNEBOOK_RECALL=True and carry a 'Hunting ...' book).", 48
+            )
 
     def _find_rail_at_position(self):
-        """Return (area, waypoint_list, nearest_index) for a rail whose BOX contains the
-        player. If several boxes overlap here, take the one with the closest waypoint."""
+        """Return (area, waypoint_list) for a rail whose BOX contains the player.
+
+        The nearest-waypoint distance is used ONLY to break ties when several boxes overlap
+        here; the chosen rail ALWAYS starts at its first waypoint (see HandleRailWalking),
+        not at the closest one."""
         px, py = self.api.Player.X, self.api.Player.Y
-        best_area, best_list, best_idx, best_dist = None, None, -1, float("inf")
+        best_area, best_list, best_dist = None, None, float("inf")
 
         for area, data in self.facet_areas.items():
             box = data["box"]
             if box is None or not self._in_box(box, px, py):
                 continue
             wps = data["wps"]
-            for idx, wp in enumerate(wps):
-                dist = Utils.Distance(px, py, int(wp["X"]), int(wp["Y"]))
-                if dist < best_dist:
-                    best_area, best_list, best_idx, best_dist = area, wps, idx, dist
+            closest = min(Utils.Distance(px, py, int(wp["X"]), int(wp["Y"])) for wp in wps)
+            if closest < best_dist:
+                best_area, best_list, best_dist = area, wps, closest
 
-        return best_area, best_list, best_idx
+        return best_area, best_list
