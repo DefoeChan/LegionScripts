@@ -18,8 +18,10 @@
 BOX: 400,400 460,460
 420,420
 430,430
+Repeat
 
 [Malas - Dungeon (dungeon side)]
 BOX: 700,700 760,760
 710,710
 720,720
+Repeat

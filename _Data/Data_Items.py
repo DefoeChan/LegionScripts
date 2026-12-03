@@ -10,9 +10,10 @@ sewingKitItemID = 0x0F9D
 fletchingToolItemID = 0x1022
 drawKnifeItemID = 0x10E4
 scissorsItemID = 0x0F9E
+scissorsItemIDs = [0x0F9E, 0x0F9F]   # all known scissors graphics (your pack has 0x0F9F)
 
 dropChestSerial = 0x4039D1EA
-goldBagSerial = 0x400F9448           # Dedicated bag for unloading gold coins (0x0EED)
+goldBagSerial = 0x40DB91BB           # Dedicated bag for unloading gold coins (0x0EED) — Bleu Castle home
 oreBagSerial = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
 forgeSerial = 0x00000000             # Set specific Forge serial, or leave 0x00000000 to auto-detect nearby forge
 pickaxeSupplyBagSerial = 0x400DA706
@@ -23,6 +24,8 @@ fletchingToolBagSerial = 0x409F795C  # Dedicated bag for crafted Fletcher's Tool
 carpentryToolBagSerial = 0x409F7963  # Dedicated bag for crafted Draw Knives / Carpentry tools
 tinkerToolBagSerial = 0x400F9444
 CRAFTING_RESOURCES_BAG = 0x400DA707  # Crafting resources bag where ingots, cloth, leather, and rare mining gems are stored
+LEATHER_BAG = 0x40DD88CF             # Dedicated Leather Bag (in backpack) - cut leather is offloaded here when home
+CUT_LEATHER_ID = 0x1081              # The single "cut leather" graphic from cutting hides (all hues); only this goes to LEATHER_BAG
 ingotBagSerial = CRAFTING_RESOURCES_BAG
 ingotItemID = 0x1BF2
 ingotColor = 0x0000
@@ -109,4 +112,26 @@ WEAPON_DB = {
         '2H_Whirlwind': [0x27A8, 0x27A7],
         '2H_Single':    [0x0F63, 0x1403]
     }
+}
+
+
+# === LUMBERJACKING (WOOD CUTTING) ===
+# A stack of wood ("A piece of wood") -- the item lumberjacking produces.
+woodItemID = 0x14F7
+
+# Axe used for chopping. Default is a Battle Axe; if your character carries a
+# different axe graphic, change this (the role logs what it finds on start).
+axeItemID = 0x0F95
+
+# Home supply bag that holds spare axes (restocked when the backpack runs low).
+# Set to your bag's serial, or 0x00000000 to disable axe restocking.
+axeSupplyBagSerial = 0x00000000
+
+# Static tree graphics that can be chopped for wood. Extend this set as you meet
+# other choppable trees -- the role logs any vegetation graphic it sees but does
+# not recognise so you can add the missing ones here.
+TREE_GRAPHICS = {
+    0x00DC,   # Oak Tree
+    0x00DD,   # Pine Tree
+    0x01DE,   # Palm Tree
 }

@@ -7,6 +7,7 @@ from _Roles.Role_DiscordMage import Role_DiscordMage
 from _Roles.Role_Cook import Role_Cook
 from _Roles.Role_Bowyer import Role_Bowyer
 from _Roles.Role_RailWalker import Role_RailWalker
+from _Roles.Role_Lumberjack import Role_Lumberjack
 from _Roles.Role_Miner import Role_Miner  # Placeholder for others
 
 class RoleFactory:
@@ -22,7 +23,7 @@ class RoleFactory:
             "Discord Mage": Role_DiscordMage,
             "Wraith Tamer": Role_Miner,
             "Miner": Role_Miner,
-            "Lumberjack": Role_Miner,
+            "Lumberjack": Role_Lumberjack,
             "Blacksmith": Role_Blacksmith,
             "Bowyer": Role_Bowyer,
             "Treasure Hunter": Role_Miner,

@@ -249,7 +249,7 @@ class Role_Blacksmith(RoleBase):
         pulls a stack to backpack and cuts them with scissors (0x0F9E) so cut cloth/leather is available.
         """
         bp = Utils.GetBackpack()
-        scissors = API.FindType(scissorsItemID, bp) or API.FindType(scissorsItemID, CRAFTING_RESOURCES_BAG)
+        scissors = Utils.FindScissors(bp) or Utils.FindScissors(CRAFTING_RESOURCES_BAG)
         if not scissors:
             return False
 

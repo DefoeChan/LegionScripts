@@ -44,6 +44,7 @@ class Role_Knight(RoleBase):
         # 1. Chivalry / Healing (always available, even out of combat)
         self.HandleChivalryHealing()
         Utils.HandleHealing()
+        Utils.HandlePetHealing()
 
         # 2. Overweight recall check – if we recall home, skip this tick
         if Utils.HandleCombatOverweightRecall(self):
@@ -135,6 +136,9 @@ class Role_Knight(RoleBase):
                     return
             else:
                 self.chaseStartTime = time.time()
+
+        # Record the live target so IsWaitingForLoot holds near its corpse for autoloot after the kill
+        Utils.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
 
         Utils.TryHonorFullHealthTarget(targetToAttack)
         Utils.SetWarModeSafe(True)

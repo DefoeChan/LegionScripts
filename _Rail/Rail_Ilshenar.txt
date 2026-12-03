@@ -18,8 +18,10 @@
 BOX: 700,700 760,760
 720,720
 730,730
+Repeat
 
 [Ilshenar - Dungeon (dungeon side)]
 BOX: 1500,1500 1560,1560
 1510,1510
 1520,1520
+Repeat
