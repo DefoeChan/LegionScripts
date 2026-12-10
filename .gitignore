@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# Local-only: client config & per-profile data
+LegionScripts.csproj
+_ScriptContext.cs
+_Data/friends.json
