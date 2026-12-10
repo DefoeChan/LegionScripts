@@ -172,9 +172,14 @@ class Role_Miner(RoleBase):
         if Utils.RecallHomeUsingBook():
             self.ResetMiningTileCaches()
         Utils.PathfindToHomeCoord(timeout_sec=25.0)
+        if not Utils.AtHomeUnloadSpot():
+            API.SysMsg("Miner: NOT on the exact home unload spot - skipping unload/restock this cycle.", 33)
+            return
         Utils.UnloadOresFromBackpack(bp, Utils.dropChestSerial, max_passes=4)
         Utils.UnloadGemsFromBackpack(bp, Utils.CRAFTING_RESOURCES_BAG, max_passes=3)
         Utils.UnloadGoldFromBackpack(bp, Utils.goldBagSerial, max_passes=3)
+        Utils.OffloadFoodToFridge(bp)   # meat & apples -> Fridge (home only)
+        Utils.FeedPetIfNeeded(self, at_home=True)   # feed the pet NOW - this unload blocks main_loop; fridge is only reachable here
         neededPickaxes = 2 - Utils.CountTypeInContainer(Utils.pickaxeItemID, bp)
         if neededPickaxes > 0:
             API.UseObject(Utils.pickaxeSupplyBagSerial)
