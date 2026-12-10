@@ -334,9 +334,16 @@ class Role_Lumberjack(RoleBase):
         API.Pause(1.0)
         Utils.PathfindToHomeCoord(timeout_sec=25.0)
         API.Pause(1.0)
+        if not Utils.AtHomeUnloadSpot():
+            API.SysMsg("Lumberjack: NOT on the exact home unload spot - skipping unload/restock this cycle.", 33)
+            return
 
         # Unload all wood into the home chest.
         self.UnloadWoodFromBackpack(bp, Utils.dropChestSerial, max_passes=4)
+
+        # Meat & apples -> Fridge (home only).
+        Utils.OffloadFoodToFridge(bp)
+        Utils.FeedPetIfNeeded(self, at_home=True)   # feed the pet NOW - this unload blocks main_loop; fridge is only reachable here
 
         # Restock an axe from the supply bag if we're low.
         neededAxes = 1 - Utils.CountTypeInContainer(Utils.axeItemID, bp)

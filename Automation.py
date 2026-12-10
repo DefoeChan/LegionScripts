@@ -20,37 +20,28 @@ from _Roles.Role_Factory import RoleFactory
 from _Data.Data_Items import FACETS
 
 # --- Configuration ---
-LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "automation.log")
-
 # Set to a role name (e.g. "RailWalker") to bypass skill-based detection for testing.
 MANUAL_ROLE = None
 
 # --- Orchestrator Logic ---
 
 def Log(msg):
-    """Write to both the in-game SysMsg and a log file so you can always see what's happening."""
+    """Write to the in-game SysMsg so you can always see what's happening."""
     timestamp = time.strftime("%H:%M:%S")
     line = f"[{timestamp}] {msg}"
     try:
         API.SysMsg(line, 117)  # yellow
     except Exception:
         pass
-    try:
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except Exception:
-        pass
 
 def LogError(msg):
-    """Log an error with full traceback to file, and a short message in-game."""
+    """Log an error with full traceback in-game."""
     tb = traceback.format_exc()
     try:
+        # Keep the short red headline, then the traceback lines (one SysMsg each)
         API.SysMsg(f"ERROR: {msg}", 33)  # red
-    except Exception:
-        pass
-    try:
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(f"[{time.strftime('%H:%M:%S')}] ERROR: {msg}\n{tb}\n")
+        for line in tb.strip().splitlines():
+            API.SysMsg(line, 33)  # red
     except Exception:
         pass
 
@@ -62,13 +53,13 @@ def DetermineRole():
     has_smith = Utils.GetBlacksmithSkill() >= 40.0
     has_tailor = Utils.GetTailoringSkill() >= 40.0
 
-    # Miner (melee build, no Magery): Mining + Mace Fighting + Chivalry.
-    if (
-        Utils.GetSkill('Mining') >= 40.0
-        and Utils.GetSkill('Mace Fighting') >= 40.0
-        and Utils.GetSkill('Chivalry') >= 40.0
-    ):
-        return "Miner"
+    # Miner: per the build template, Mining >= 40 is the miner marker.
+    # Hunting mode: if Archery is set to "up" on the skill sheet, run that
+    # miner as an Archer Tamer (dungeon hunting) instead of mining.
+    # Checked first because the miner template's high Archery/Taming/Lore
+    # would also satisfy IsArcherTamer().
+    if Utils.GetSkill('Mining') >= 40.0:
+        return "Archer Tamer" if Utils.IsSkillUp('Archery') else "Miner"
     elif has_smith and has_tailor:
         return "Crafter"
     elif has_smith:
@@ -160,8 +151,14 @@ def main():
         return
 
     try:
-        # Populate Utils context
+        # Populate Utils context.
+        # NOTE: Utils.py references the client as BOTH 'api' (lowercase) and 'API'
+        # (uppercase, in ~140 call sites). Only the lowercase name was previously
+        # injected, so every uppercase 'API.*' call raised NameError and was silently
+        # swallowed by surrounding try/except - which is why pet feeding did nothing.
+        # Bind both to the same live object so either spelling works.
         Utils.api = API
+        Utils.API = API
         Utils.timers = {}
 
         Log("=== Auto Bot: ON ===")
@@ -200,6 +197,21 @@ def main():
             Log(f"ERROR: Factory returned None for '{factory_name}'.")
             return
 
+        # One-time pet scan: remember the tamed pet's name + serial NOW so per-tick
+        # code (feeding / healing) never scans the mobile list for it again.
+        try:
+            Utils.RememberPet()
+        except Exception as pe:
+            LogError(f"RememberPet: {pe}")
+
+        # Register this char + pet in _Data/friends.json (written in TazUO's
+        # own friends.json format -- copy it over each client profile's
+        # friends.json to update the in-game lists).
+        try:
+            Utils.SyncFriendsFile()
+        except Exception as pe:
+            LogError(f"SyncFriendsFile: {pe}")
+
         role.on_start()
         Log(f"Role '{role.name}' started. Entering main loop.")
 
@@ -216,6 +228,14 @@ def main():
                     Utils.FieldCutHides()   # field-cut autoloooted hides for ANY role, every cycle (throttled internally to 3s)
                 except Exception as ce:
                     LogError(f"FieldCutHides: {ce}")
+                try:
+                    Utils.FeedPetIfNeeded(role)   # feed a tamed pet every 2h while at home (no-op otherwise)
+                except Exception as fe:
+                    LogError(f"FeedPetIfNeeded: {fe}")
+                try:
+                    Utils.CheckRewardToken()   # announce reward tokens found in the backpack in guild channel (throttled to 10 min internally)
+                except Exception as re_:
+                    LogError(f"CheckRewardToken: {re_}")
                 API.Pause(0.2)
             except Exception as e:
                 LogError(f"{role.name} main_loop: {e}")

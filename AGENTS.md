@@ -48,6 +48,7 @@ X,Y  or  X,Y,Z              <- one waypoint per line; Z is optional (only a real
 - `Data_Materials.py`: Material definitions (colors, hues, names).
 - `Data_BOD.py`: Specific BOD item requirements and mappings.
 - `Data_Minable.py`: Mining-specific data (ore types, node locations).
+- `friends.json`: Guild friend serials in TazUO's own friends.json format. Written/maintained by `Utils.SyncFriendsFile()` at start-up; copy it over each client profile's `friends.json` (`Data/Profiles/<account>/<server>/<character>/`) to update the in-game lists.
 
 ### `_Roles/` (Agent Role Implementations)
 Each file contains a class inheriting from `RoleBase` (`Role_Base.py`), defining the behavior for that role.

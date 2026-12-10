@@ -60,9 +60,10 @@ class Role_RailWalker(RoleBase):
     WP_TIMEOUT_TICKS = 75      # ~15s WITHOUT progress; skip a waypoint only when stuck this long
     LOOP_RAIL = False      # True = restart the rail from WP#0 when it ends; False = stop
 
-    def __init__(self, api):
+    def __init__(self, api, owner=None):
         super().__init__(api)
         self.name = "RailWalker"
+        self.owner_role = owner   # parent role (e.g. Knight) - used for pet food selection at unload
 
         # Waypoint data for the current facet: {area_name: [ {"X":..,"Y":..}, ... ]}
         self.facet_areas = {}
@@ -81,7 +82,7 @@ class Role_RailWalker(RoleBase):
         self._wp_wait = 0
         self._wp_target = None      # (tx, ty) we are currently walking to
         self._wp_last_dist = None   # distance to that target last tick (progress check)
-        self.deploy_rune_index = 1  # rotating "Hunting ..." spot used by the Unload action
+        self.deploy_rune_index = 0  # use-count for the rotating "Hunting ..." deploy spot (Unload action)
 
     # ------------------------------------------------------------------ #
     #  Lifecycle
@@ -400,6 +401,9 @@ class Role_RailWalker(RoleBase):
             self.api.SysMsg("Rail Walker: UNLOAD could not recall home; will retry on the next rail.", 33)
             return
         Utils.PathfindToHomeCoord(timeout_sec=25.0)
+        if not Utils.AtHomeUnloadSpot():
+            self.api.SysMsg("Rail Walker: NOT on the exact home unload spot - nothing unloaded; will retry next rail.", 33)
+            return
 
         # Unload combat loot (gold + rare gems).
         if Utils.GetTotalGoldCountInBackpack(bp) > 0:
@@ -410,14 +414,22 @@ class Role_RailWalker(RoleBase):
         # Cut every hide looted from mobs, then offload all cut leather (0x1081) to the secured Leather Bag at home.
         Utils.CutHidesToLeather(max_cuts=200, store=False)   # cut all hides; leave leather in pack
         Utils.OffloadLeatherToBag(bp)                        # move all 0x1081 into LEATHER_BAG (secured bag at home)
+        Utils.OffloadFoodToFridge(bp)                        # meat & apples -> Fridge (secured container at home)
+
+        # Feed the pet NOW, while still at home: this whole unload runs synchronously inside
+        # main_loop, so the orchestrator's per-tick feed check only runs again AFTER we've
+        # recalled away. The fridge is reachable in this window and nowhere else.
+        Utils.FeedPetIfNeeded(getattr(self, "owner_role", None) or self, at_home=True)
 
         # Deploy to a dungeon farming spot via the "Hunting ..." runebooks.
         huntingBooks = Utils.GetHuntingRunebooks() if Utils.ENABLE_HUNTING_RUNEBOOK_RECALL else []
         if huntingBooks:
-            maxRunes = len(huntingBooks) * 16
-            self.deploy_rune_index = (self.deploy_rune_index % maxRunes) + 1
-            self.api.SysMsg(f"Rail Walker: Deploying to dungeon farming spot #{self.deploy_rune_index}.", 65)
-            Utils.RecallToHuntingSpot(self, self.deploy_rune_index, requiredMana=20)
+            # use-count based rotation; HuntingSpotForUse scans the books for marked
+            # runes (all 1-16) and never uses unmarked ones
+            spot = Utils.HuntingSpotForUse(self.deploy_rune_index, huntingBooks)
+            self.deploy_rune_index += 1
+            self.api.SysMsg(f"Rail Walker: Deploying to dungeon farming spot #{spot}.", 65)
+            Utils.RecallToHuntingSpot(self, spot, requiredMana=20)
         else:
             self.api.SysMsg(
                 "Rail Walker: Unloaded at home. Deploy recall not active "

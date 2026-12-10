@@ -1,0 +1,44 @@
+{
+  "Friends": [
+    {
+      "Name": "Defoe",
+      "DateAdded": "2026-12-03T19:18:36.1680000Z",
+      "Serial": 39612
+    },
+    {
+      "Name": "Ubermacht",
+      "DateAdded": "2026-12-05T01:36:36.1870000Z",
+      "Serial": 42648
+    },
+    {
+      "Name": "Deichtine",
+      "DateAdded": "2026-12-03T19:18:36.1620000Z",
+      "Serial": 57807
+    },
+    {
+      "Name": "Veronica",
+      "DateAdded": "2026-12-03T22:32:25.5050000Z",
+      "Serial": 80842
+    },
+    {
+      "Name": "Victoria",
+      "DateAdded": "2026-12-04T04:58:19.3880000Z",
+      "Serial": 81077
+    },
+    {
+      "Name": "Valkyrie",
+      "DateAdded": "2026-12-05T00:28:33.5450000Z",
+      "Serial": 81413
+    },
+    {
+      "Name": "Vesper",
+      "DateAdded": "2026-12-04T20:09:09.9120000Z",
+      "Serial": 81582
+    },
+    {
+      "Name": "Defoe Hiryu",
+      "DateAdded": "2026-12-03T19:18:36.1670000Z",
+      "Serial": 255160
+    }
+  ]
+}

@@ -3,14 +3,15 @@ import sys
 import time
 import re
 import json
+from datetime import datetime, timezone
 from _Data.Data_Items import *
 from _Data.Data_Config import (
     WAYPOINT_DETECT_RANGE, MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST,
-    ENABLE_HUNTING_RUNEBOOK_RECALL,
+    ENABLE_HUNTING_RUNEBOOK_RECALL, HUNTING_MARKED_RUNES_PER_BOOK,
     PICKAXE_STOCK_TARGET, PEN_STOCK_TARGET, TONGS_STOCK_TARGET,
     SEWING_KIT_STOCK_TARGET, FLETCHING_TOOL_STOCK_TARGET, DRAW_KNIFE_STOCK_TARGET,
     bandageCooldownSec, bushidoSpellCooldownSec, lootDelaySec,
-    petHealThresholdPct, petHealCooldownSec, petCureCooldownSec
+    petHealThresholdPct, petHealCooldownSec, petCureCooldownSec, petFeedIntervalSec
 )
 from _Data.Data_Minable import rareMiningGemIDs
 
@@ -62,6 +63,25 @@ def GetSkill(name):
         return skill.Value if skill else 0.0
 
 
+def IsSkillUp(name):
+        # True when the skill is one of the character's three "up" skills.
+        # TazUO exposes each skill's sheet state via Skill.Lock
+        # (0 = Up, 1 = Down, 2 = Locked), kept in sync by the server's
+        # skill-list packet, so this reflects what the player set manually.
+        try:
+            skill = api.GetSkill(name)
+            if not skill:
+                return False
+            lock = skill.Lock
+            try:
+                lock = int(lock)
+            except Exception:
+                lock = {'up': 0, 'down': 1, 'locked': 2}.get(str(lock).lower())
+            return lock == 0
+        except Exception:
+            return False
+
+
 def GetBlacksmithSkill():
         return max(GetSkill('Blacksmithy'), GetSkill('Blacksmith'))
 
@@ -101,6 +121,35 @@ def SendGuildMessage(text):
             api.Msg(f"\\ {clean_text}")
         elif hasattr(API, "Say"):
             api.Say(f"\\ {clean_text}")
+
+
+_announced_reward_tokens = set()   # Reward token serials already announced to the guild this session
+
+
+def CheckRewardToken():
+        """Every 10 minutes, scan the backpack for reward tokens (REWARD_TOKEN_ID).
+        Each token found is announced in the guild channel exactly once (per serial),
+        so a sitting-in-bag token never spams the channel."""
+        if not CheckTimer("reward_check"):
+                return
+        SetTimer("reward_check", 600)   # 10 minutes
+        bp = GetBackpack()
+        if not bp:
+                return
+        try:
+                items = api.FindTypeAll(REWARD_TOKEN_ID, bp) or []
+        except Exception:
+                return
+        for it in items:
+                serial = int(getattr(it, "Serial", 0) or 0)
+                if not serial or serial in _announced_reward_tokens:
+                        continue
+                _announced_reward_tokens.add(serial)
+                SendGuildMessage("Reward token available")
+                try:
+                        api.SysMsg(f"Reward token [0x{serial:X}] found - announced to guild.", 117)
+                except Exception:
+                        pass
 
 
 def GetPlayerStamina():
@@ -880,6 +929,22 @@ def GetHomeBagWaypoint():
     return None
 
 
+def AtHomeUnloadSpot():
+    """True only when standing EXACTLY on the home unload tile (X, Y and Z all match).
+
+    The spot is the final waypoint of the '[Tokuno - Bleu Castle]' rail
+    (currently 894,1093,26 = Bleu Castle's upper level). Unloading must be
+    skipped unless this returns True -- even one tile away puts the bags out of range."""
+    wp = GetHomeBagWaypoint()
+    if not wp:
+        return False
+    x, y, z = wp
+    if api.Player.X != x or api.Player.Y != y:
+        return False
+    # Z is enforced only when the rail waypoint specifies one (z=0 means "omitted").
+    return (api.Player.Z == z) if z else True
+
+
 def PathfindToHomeCoord(target_x=None, target_y=None, target_z=None, timeout_sec=25.0):
     """Pathfind onto the home drop-off (bag) location.
 
@@ -898,7 +963,9 @@ def PathfindToHomeCoord(target_x=None, target_y=None, target_z=None, timeout_sec
 
     start_time = time.time()
     while not api.StopRequested and botActive and not api.Player.IsDead:
-        if api.Player.X == target_x and api.Player.Y == target_y:
+        # Z is enforced only when the destination waypoint specifies one (z=0 = "omitted").
+        z_ok = (target_z == 0) or (api.Player.Z == target_z)
+        if api.Player.X == target_x and api.Player.Y == target_y and z_ok:
             api.SysMsg(f"Arrived at home drop-off ({api.Player.X}, {api.Player.Y}, {api.Player.Z}).", 65)
             return True
         if time.time() - start_time > timeout_sec:
@@ -961,6 +1028,214 @@ def GetNormalizedNotoriety(mobile):
         return s
 
 
+# ------------------------------------------------------------------ #
+#  Protected targets -- never attack these, even if they swing at you.
+#  Layers (all cheap, checked on every target scan):
+#    * _Data/friends.json serials (SyncFriendsFile at start-up; the file is
+#      the single source of truth, written in TazUO's own friends.json
+#      format so it can be dropped straight into a client profile folder)
+#    * guild characters + ALL their pets via Data_Config.GUILD_CHARACTER_NAMES
+#      (optional backup layer, e.g. for separate installs without a shared file)
+#    * your own pet (remembered at start-up by RememberPet)
+#  Static fallback: Data_Config.NEVER_TARGET_SERIALS for edge cases.
+# ------------------------------------------------------------------ #
+
+_guild_names = None
+
+def GetGuildCharacterNames():
+        """Bot account character names from config, lowercased. Loaded once per run."""
+        global _guild_names
+        if _guild_names is None:
+            try:
+                from _Data.Data_Config import GUILD_CHARACTER_NAMES
+                _guild_names = {str(n).lower().strip() for n in (GUILD_CHARACTER_NAMES or []) if str(n).strip()}
+            except Exception:
+                _guild_names = set()
+        return _guild_names
+
+# ------------------------------------------------------------------ #
+#  Friends file -- _Data/friends.json is the single source of truth for
+#  every serial that must be treated as friendly. It is written in exactly
+#  TazUO's friends.json format (the per-character client file at
+#  Data/Profiles/<account>/<server>/<character>/friends.json), so you can
+#  copy it straight over a client's friends.json to light up the in-game
+#  list -- no friend API needed. On start-up:
+#    1. this character + its pet are registered if not already present,
+#    2. the file is rewritten only when something was added, so manual
+#       edits and the DateAdded stamps of existing entries survive.
+# ------------------------------------------------------------------ #
+_friends_file_entries = {}   # {serial: {"Name": str, "DateAdded": str}}
+
+def GetFriendsFilePath():
+    base = os.path.dirname(os.path.abspath(__file__))          # .../_Utils
+    return os.path.join(os.path.dirname(base), "_Data", "friends.json")
+
+def _GetLegacyFriendsTxtPath():
+    base = os.path.dirname(os.path.abspath(__file__))          # .../_Utils
+    return os.path.join(os.path.dirname(base), "_Data", "friends.txt")
+
+def _NowUtcStamp():
+    """UTC timestamp in TazUO's friends.json format (7 fraction digits + Z)."""
+    dt = datetime.now(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond:06d}0" + "Z"
+
+def _ParseFriendsJson(path):
+    """{serial: {"Name", "DateAdded"}} from a TazUO-format friends.json.
+    Missing or corrupt file -> {} (never crash start-up on a bad file)."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    entries = {}
+    for item in (data.get("Friends") or []):
+        if not isinstance(item, dict):
+            continue
+        try:
+            serial = int(item.get("Serial"))
+        except (TypeError, ValueError):
+            continue
+        if not serial:
+            continue
+        entries[serial] = {
+            "Name": str(item.get("Name") or ""),
+            "DateAdded": str(item.get("DateAdded") or _NowUtcStamp()),
+        }
+    return entries
+
+def _ParseLegacyFriendsTxt(path):
+    """One-time migration helper for the old '0xSERIAL  # Name' text format."""
+    entries = {}
+    if not os.path.exists(path):
+        return entries
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            serial_part, _, comment = line.partition("#")
+            try:
+                serial = int(serial_part.strip(), 0)
+            except ValueError:
+                continue
+            name = re.sub(r"\s*\((char|pet)\)\s*$", "", comment.strip())
+            entries[serial] = {"Name": name, "DateAdded": _NowUtcStamp()}
+    return entries
+
+def _WriteFriendsJson(path, entries):
+    """Write in exactly TazUO's friends.json layout so the file can be copied
+    straight into a client profile folder."""
+    payload = {
+        "Friends": [
+            {
+                "Serial": serial,
+                "Name": info.get("Name", ""),
+                "DateAdded": info.get("DateAdded") or _NowUtcStamp(),
+            }
+            for serial, info in sorted(entries.items())
+        ]
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+        f.write("\n")
+
+def SyncFriendsFile():
+    """Register this char + pet in _Data/friends.json (TazUO's friends.json
+    format). The file is the single source of truth; copy it over each
+    client's friends.json to update the in-game lists."""
+    global _friends_file_entries
+    path = GetFriendsFilePath()
+    entries = _ParseFriendsJson(path)
+    changed = False
+    migrated_from_txt = False
+
+    if not entries and os.path.exists(_GetLegacyFriendsTxtPath()):
+        # First run after switching formats: carry over the old text file.
+        legacy = _ParseLegacyFriendsTxt(_GetLegacyFriendsTxtPath())
+        if legacy:
+            entries = legacy
+            changed = True
+            migrated_from_txt = True
+            API.SysMsg(f"Friends file: migrated {len(legacy)} entries from friends.txt", 33)
+
+    playerSerial = int(API.Player.Serial)
+    if playerSerial not in entries:
+        playerName = getattr(API.Player, "Name", "Unknown")
+        entries[playerSerial] = {"Name": str(playerName), "DateAdded": _NowUtcStamp()}
+        changed = True
+        API.SysMsg(f"Friends file: registered {playerName} [0x{playerSerial:08X}]", 33)
+
+    pet_serial = globals().get("_PET_SERIAL")
+    if pet_serial and int(pet_serial) not in entries:
+        pet_name = globals().get("_PET_NAME", "pet")
+        entries[int(pet_serial)] = {"Name": str(pet_name), "DateAdded": _NowUtcStamp()}
+        changed = True
+        API.SysMsg(f"Friends file: registered {pet_name} [0x{int(pet_serial):08X}]", 33)
+
+    if changed:
+        try:
+            _WriteFriendsJson(path, entries)
+            if migrated_from_txt:
+                # Keep the old text file out of the way so friends.json is
+                # unambiguously the one to copy into the client.
+                os.replace(_GetLegacyFriendsTxtPath(), _GetLegacyFriendsTxtPath() + ".bak")
+        except Exception as e:
+            API.SysMsg(f"Friends file: could not write {path}: {e}", 29)
+
+    _friends_file_entries = entries
+
+def IsProtectedTarget(mobile_or_serial):
+        """True if this mobile must NEVER be attacked: in _Data/friends.json,
+        a guild character, one of their pets ('<CharName> <Type>' naming),
+        your own pet, or on the static serial blocklist.
+        Accepts an ApiMobile or a raw serial (name layers need the mobile)."""
+        name = ""
+        serial = getattr(mobile_or_serial, "Serial", mobile_or_serial)
+        if hasattr(mobile_or_serial, "Name"):
+            name = str(getattr(mobile_or_serial, "Name", "") or "").lower().strip()
+        try:
+                serial = int(serial)
+        except (TypeError, ValueError):
+                return False
+        if not serial:
+                return False
+        for guildName in GetGuildCharacterNames():
+            if name == guildName or name.startswith(guildName + " "):
+                    return True  # guild character itself, or one of its pets
+        if serial in _friends_file_entries:
+                return True  # registered in _Data/friends.json
+        pet_serial = globals().get("_PET_SERIAL")
+        if pet_serial and serial == int(pet_serial):
+                return True
+        try:
+                from _Data.Data_Config import NEVER_TARGET_SERIALS
+                if serial in {int(x) for x in (NEVER_TARGET_SERIALS or [])}:
+                        return True
+        except Exception:
+                pass
+        return False
+
+def GetProtectedAggressors():
+    """Protected mobiles (guild chars, their pets, friends, own pet) that are
+    currently swinging at the player, within 18 tiles. Empty list = all clear.
+    Used for the emergency recall break after a manual misclick on a friendly."""
+    try:
+        raw = api.GetAllMobiles(distance=18) or []
+    except Exception:
+        return []
+    playerSerial = getattr(api.Player, "Serial", 0)
+    out = []
+    for m in raw:
+        if not m or m.Serial == playerSerial or getattr(m, "IsDead", False):
+            continue
+        if not IsProtectedTarget(m):
+            continue
+        if (getattr(m, "Combatant", 0) or getattr(m, "Target", 0) or 0) == playerSerial:
+            out.append(m)
+    return out
+
 def GetAggressiveMobs():
         passiveAnimalBodyIDs = {
             0x00D9, 0x00C9, 0x00C8, 0x00E2, 0x00E4, 0x00CC, 0x00DC, 0x00D6, 0x00E1, 0x00D3,
@@ -990,6 +1265,8 @@ def GetAggressiveMobs():
         for m in rawMobiles:
             if not m or m.Serial == playerSerial or m.Distance > 18 or m.IsDead:
                 continue
+            if IsProtectedTarget(m):
+                continue  # guild char/pet / own pet / friend: never a target, even mid-fight
             if m.Serial in tempIgnore and now < tempIgnore[m.Serial]:
                 continue
     
@@ -1094,19 +1371,228 @@ def HandleHealing():
         return False
 
 
-def GetPetBodyguard():
+# ---------------------------------------------------------------------------
+# Pet identity cache - scanned ONCE at script start-up (see RememberPet).
+# All per-tick consumers (feeding, healing) read this instead of re-scanning
+# the mobile list. The pet serial is stable for the whole game session; a live
+# object (for HP etc.) is fetched on demand with API.FindMobile(serial).
+# ---------------------------------------------------------------------------
+_PET_SERIAL = None
+_PET_NAME = ""
+
+
+def RememberPet(scan_distance=50):
     """
-    Return the closest friendly 'Hiryu' bodyguard pet (ApiMobile), or None.
-    Uses the friend filter so a wild Lesser Hiryu enemy is never mistaken for the tamed pet.
+    One-time pet scan, called ONCE at script start-up. Remembers the tamed
+    pet's name and serial so per-tick code never scans the mobile list for it
+    again. Pets are named '<CharName> <Type>' (e.g. 'Defoe Hiryu'); UO's
+    default 'Tamed ...' naming is kept as a fallback. We deliberately do NOT
+    rely on the client's isFriend filter - it was observed to return an EMPTY
+    list for an Ally-notoriety pet. No-op (and feeding stays disabled) when
+    the character has fewer than 4 pet slots.
+    Returns the remembered serial, or None.
     """
+    global _PET_SERIAL, _PET_NAME
     try:
-        mobiles = API.GetAllMobiles(isFriend=True, distance=15) or []
+        if int(API.Player.FollowersMax) < 4:
+            api.SysMsg("Pet Feed: disabled (pet slots < 4).", 117)
+            return None
+    except Exception:
+        pass
+    player = getattr(API, "Player", None)
+    pname = str(getattr(player, "Name", "")).strip().lower() if player else ""
+    pserial = getattr(player, "Serial", None)
+    try:
+        mobiles = API.GetAllMobiles(distance=scan_distance) or []
+    except Exception as e:
+        api.SysMsg(f"Pet remember: scan failed: {e}", 33)
+        return None
+
+    def _is_pet(m):
+        n = str(getattr(m, "Name", "")).strip().lower()
+        if not n:
+            return False
+        if "tamed" in n or "a pet" in n:          # default UO naming (fallback)
+            return True
+        if pname and n.startswith(pname + " "):   # '<CharName> <Type>' convention
+            return True
+        return False
+
+    candidates = [m for m in mobiles if _is_pet(m) and getattr(m, "Serial", None) != pserial]
+    if not candidates:
+        _PET_SERIAL, _PET_NAME = None, ""
+        api.SysMsg("Pet not found at startup - pet feeding disabled for this run.", 33)
+        return None
+    best = min(candidates, key=lambda m: getattr(m, "Distance", 99))
+    _PET_SERIAL = getattr(best, "Serial", None)
+    _PET_NAME = str(getattr(best, "Name", "")).strip()
+    api.SysMsg(f"Pet remembered: {_PET_NAME} [0x{_PET_SERIAL:08X}] - feeding armed.", 117)
+    return _PET_SERIAL
+
+
+def GetCachedPet():
+    """
+    Live mobile object for the pet remembered at start-up, fetched by serial
+    (API.FindMobile) - no mobile list scan. None if no pet was remembered or
+    the client currently has no sight of it.
+    """
+    if not _PET_SERIAL:
+        return None
+    try:
+        return API.FindMobile(_PET_SERIAL)
     except Exception:
         return None
-    candidates = [m for m in mobiles if "hiryu" in str(getattr(m, "Name", "")).lower()]
-    if not candidates:
+
+
+def GetPetBodyguard():
+    """
+    Return the Hiryu bodyguard pet remembered at start-up (live ApiMobile), or
+    None. Identity comes from the RememberPet cache; only a cheap by-serial
+    lookup happens per tick - no GetAllMobiles scan.
+    """
+    if not _PET_SERIAL:
         return None
-    return min(candidates, key=lambda m: getattr(m, "Distance", 99))
+    if "hiryu" not in _PET_NAME.lower():
+        return None
+    return GetCachedPet()
+
+def get_pet_food_ids(role_name):
+    """
+    Ordered list of food graphics to try for a given role's pet.
+    Knight / Miner / Lumberjack (Lesser Hiryu) and Wraith Tamer (Greater Dragon) eat meat.
+    Archer Tamer (Cu Sidhe or Greater Dragon) takes one of both -> try meat, then apple.
+    """
+    name = str(role_name or "").lower()
+    if "archer" in name:
+        return [MEAT_ID, APPLE_ID]
+    return [MEAT_ID]
+
+def OffloadFoodToFridge(bp=None):
+    """Move ALL meat (0x09F1) and apples (0x09D0) from the backpack into FRIDGE_BAG.
+    Home-only: called when a character unloads at home, mirroring OffloadLeatherToBag."""
+    if bp is None:
+        bp = GetBackpack()
+    if not bp or not FRIDGE_BAG:
+        return False
+    before = sum(CountTypeInContainer(gid, bp) for gid in (MEAT_ID, APPLE_ID))
+    if before <= 0:
+        return False
+    for gid in (MEAT_ID, APPLE_ID):
+        MoveAllTypeFromBackpackToContainer(gid, bp, FRIDGE_BAG, "food")
+    api.SysMsg(f"Offloaded {before} meat/apple(s) -> Fridge", 117)
+    return True
+
+def FeedPetIfNeeded(role, probe_interval=20.0, at_home=False):
+    """
+    Every petFeedIntervalSec (2h), if this role's character is at home (fridge in range) and a
+    tamed pet is present, take ONE piece of food from the Fridge and feed the pet. Throttled so it
+    can be called from the orchestrator every tick for any role (no-op when not due / not home /
+    no pet). Food type per role: see get_pet_food_ids.
+
+    at_home=True: call this right after unloading at home (RailWalker / Miner / Lumberjack /
+    combat-overweight unload paths). Those sequences run SYNCHRONOUSLY inside main_loop, so the
+    orchestrator's per-tick check only runs again after the character has recalled away - the
+    fridge is reachable in that unload window and nowhere else. Skips the roaming probe throttle;
+    the 2h timer still gates it.
+    """
+    # Only bother with pet feeding on characters that actually keep a full team:
+    # fewer than 4 pet slots -> no check, no feed, ever. (RememberPet already
+    # logged this at start-up; stay silent here.)
+    try:
+        if int(API.Player.FollowersMax) < 4:
+            return False
+    except Exception:
+        pass
+
+    if not CheckTimer('petFeedTimer'):      # 2h feed cooldown still counting -> skip
+        return False
+    if not at_home:
+        if not CheckTimer('petFeedProbe'):  # probe at most once per probe_interval while roaming
+            return False
+        SetTimer('petFeedProbe', probe_interval)
+
+    role_name = getattr(role, "name", "") or ""
+    food_ids = get_pet_food_ids(role_name)
+    if not food_ids:
+        return False
+
+    # NOTE: we deliberately do NOT gate on FindObjectSafe(FRIDGE_BAG). That uses api.FindItem,
+    # which often can't resolve a secured house container like the Fridge - even though moving
+    # items to it by serial works (OffloadFoodToFridge relies on exactly that). The real "am I
+    # home / can I reach the fridge" test is whether we can READ food out of it below via
+    # FindTypeAll(gid, FRIDGE_BAG): not home or empty -> nothing found -> throttled retry.
+
+    if not _PET_SERIAL:
+        return False            # no pet was remembered at start-up -> nothing to feed, no scan
+    pet_serial = _PET_SERIAL
+
+    bp = GetBackpack()
+    food_serial = None
+    food_label = None
+    for gid in food_ids:
+        items = [it for it in (api.FindTypeAll(gid, FRIDGE_BAG) or []) if (getattr(it, "Amount", 1) or 1) > 0]
+        if items:
+            food_serial = items[0].Serial
+            food_label = "meat" if gid == MEAT_ID else "apple"
+            break
+    if food_serial is None:
+        # Fridge has none of this pet's food - retry sooner, don't burn the 2h timer.
+        SetTimer('petFeedTimer', 120.0)
+        if CheckTimer('petFeedNoFoodWarn'):
+            SetTimer('petFeedNoFoodWarn', 600.0)
+            api.SysMsg(f"Pet Feed: fridge has no meat/apple for {role_name}; will retry.", 33)
+        return False
+
+    # Pull ONE piece out of the fridge into the backpack, then feed by DRAG-AND-DROP.
+    # MoveItem's return value isn't reliable here (declared -> None), so verify by re-reading
+    # the pack below instead of trusting a return code. Give the client a beat to register
+    # the freshly-moved item before we try to use it.
+    api.MoveItem(food_serial, bp, 1)
+    api.Pause(1.3)
+
+    # Feeding in this client is a plain MoveItem onto the pet's mobile serial (recorded as
+    # API.MoveItem(item, pet_serial, 1, 65535, 65535)) - NOT pick-up + drop-on-ground.
+    # We re-read the pack each attempt because grabbing 1 from a stack splits it, so the
+    # fridge-side serial is stale once the piece is in the backpack.
+    def _pack_food_count():
+        total = 0
+        for gid in food_ids:
+            for it in (api.FindTypeAll(gid, bp) or []):
+                total += getattr(it, "Amount", 1) or 1
+        return total
+
+    used = False
+    saw_food = False
+    for _attempt in range(3):
+        before = _pack_food_count()
+        if before <= 0:
+            break                                   # nothing left in the pack
+        saw_food = True
+        item = None
+        for gid in food_ids:
+            pk = [it for it in (api.FindTypeAll(gid, bp) or []) if (getattr(it, "Amount", 1) or 1) > 0]
+            if pk:
+                item = pk[0]
+                break
+        api.MoveItem(item.Serial, pet_serial, 1, 65535, 65535)   # drag the piece onto the pet
+        api.Pause(1.5)
+        if _pack_food_count() < before:             # one less in the pack -> pet got it
+            used = True
+            break
+
+    if not used and not saw_food:
+        # Item moved but not re-found in the pack yet - don't burn the 2h timer.
+        SetTimer('petFeedTimer', 120.0)
+        api.SysMsg(f"Pet Feed: moved {role_name}'s food to pack but couldn't re-find it; will retry.", 33)
+        return False
+
+    if used:
+        SetTimer('petFeedTimer', petFeedIntervalSec)   # start the next 2h cycle now
+        api.SysMsg(f"Pet Feed: fed {role_name}'s pet ({food_label}). Next feed in ~{int(petFeedIntervalSec // 60)} min.", 117)
+    else:
+        SetTimer('petFeedTimer', 120.0)                # feed attempt failed; retry soon
+        api.SysMsg(f"Pet Feed: could not deliver food to {role_name}'s pet; will retry.", 33)
+    return used
 
 def HandlePetHealing():
     """
@@ -1998,6 +2484,77 @@ def RecallToSpot(instance, globalIndex, requiredMana=11):
         instance.saved_mining_spot = (int(api.Player.X), int(api.Player.Y))
         instance.ResetMiningTileCaches()
 
+_marked_rune_cache = {}   # book serial -> set of marked rune slot numbers (1-16)
+
+
+def GetMarkedRuneSlots(book, debug_name=""):
+        """Opens the book's gump once and returns which rune slots (1-16) are marked,
+        i.e. whose row shows a name. Result is cached per book serial for the script
+        run -- mark new runes, then reload the script to pick them up."""
+        key = book.Serial
+        if key in _marked_rune_cache:
+                return _marked_rune_cache[key]
+
+        slots = set()
+        try:
+                api.CancelTarget()
+                api.UseObject(book.Serial)
+                if api.WaitForGump(0x554B87F3, 5.0):
+                        text = (api.GetGumpContents(0x554B87F3) or "").replace("\r", "\n")
+                        # A marked rune's row shows its name after 'Rune N:'; unmarked rows don't.
+                        for m in re.finditer(r'[Rr]une\s*(\d{1,2})\s*:?\s*([^\n]*)', text):
+                                num = int(m.group(1))
+                                rest = m.group(2).strip()
+                                # 'rest' must be a name, not just the next 'Rune N:' label
+                                if 1 <= num <= 16 and rest and not re.match(r'[Rr]une\s*\d', rest):
+                                        slots.add(num)
+        except Exception as e:
+                api.SysMsg(f"Rune scan failed for {debug_name or 'book'}: {e}", 48)
+        finally:
+                try:
+                        api.CloseGump(0x554B87F3)
+                except Exception:
+                        pass
+                api.Pause(1.0)
+
+        _marked_rune_cache[key] = slots
+        if slots:
+                api.SysMsg(f"Rune scan: {debug_name or 'book'} has {len(slots)} marked rune(s): {sorted(slots)}.", 65)
+        else:
+                api.SysMsg(f"Rune scan: no marked runes read from {debug_name or 'book'}; assuming all HUNTING_MARKED_RUNES_PER_BOOK runes are marked (fallback).", 48)
+        return slots
+
+
+def GetHuntingSpotList(books):
+        """Rotation list of global spot indices for the given 'Hunting ...' books.
+        Rotates over exactly the runes the gump scan found marked (all 1-16 in the
+        current setup); unmarked runes are never used."""
+        spots = []
+        for b, book in enumerate(books):
+                bookText = GetItemFullText(book)
+                m2 = re.search(r'(hunting\s*[a-z0-9_-]*)', bookText, re.IGNORECASE)
+                name = m2.group(1).strip() if m2 else f"Hunting Book #{b + 1}"
+                slots = GetMarkedRuneSlots(book, name)
+                if not slots:
+                        # scan found nothing -> assume the configured number of runes are marked (1..N)
+                        n_cfg = max(1, int(HUNTING_MARKED_RUNES_PER_BOOK))
+                        slots = set(range(1, min(n_cfg, 16) + 1))
+                for num in sorted(slots):
+                        spots.append(b * 16 + num)
+        return spots
+
+
+def HuntingSpotForUse(n, books):
+        """Global spot index for the n-th (0-based) deploy into 'Hunting ...' books.
+
+        Dynamically scans each book's gump and rotates over exactly the marked
+        runes (all 1-16 in the current setup); unmarked runes are never used."""
+        spots = GetHuntingSpotList(books)
+        if not spots:
+                api.SysMsg("Rune scan: no usable marked runes found. Mark a spot in your hunting book.", 48)
+                return 1
+        return spots[int(n) % len(spots)]
+
 def RecallToHuntingSpot(instance, globalIndex, requiredMana=11):
         """Recalls to a rune in 'Hunting ...' runebooks when ENABLE_HUNTING_RUNEBOOK_RECALL is enabled."""
         if not ENABLE_HUNTING_RUNEBOOK_RECALL:
@@ -2039,9 +2596,10 @@ def RecallToHuntingSpot(instance, globalIndex, requiredMana=11):
         api.Pause(4.0)
         return True
 
-def HandleCombatOverweightRecall(instance):
-        """When a combat character reaches >= 90% max weight, recalls home and unloads gold into goldBagSerial."""
-        if not IsOverweightThreshold(0.90):
+def HandleCombatOverweightRecall(instance, force=False):
+        """When a combat character reaches >= 90% max weight, recalls home and unloads gold into goldBagSerial.
+        force=True bypasses the weight check (emergency pet-frenzy break)."""
+        if not force and not IsOverweightThreshold(0.90):
                 return False
         
         bp = GetBackpack()
@@ -2058,24 +2616,37 @@ def HandleCombatOverweightRecall(instance):
         
         if RecallHomeUsingBook():
                 PathfindToHomeCoord(timeout_sec=25.0)
+                if not AtHomeUnloadSpot():
+                        api.SysMsg("Combat: NOT on the exact home unload spot - nothing unloaded; standing by at home.", 33)
+                        if hasattr(instance, 'combatWaitingAtHome'):
+                                instance.combatWaitingAtHome = True
+                        return True
                 UnloadGoldFromBackpack(bp, goldBagSerial, max_passes=4)
                 CutHidesToLeather(max_cuts=200, store=False)   # cut every remaining hide at home (leaves leather in pack)
                 OffloadLeatherToBag(bp)                        # move all cut leather (0x1081) into the dedicated Leather Bag
+                OffloadFoodToFridge(bp)                         # meat & apples -> Fridge (home only)
+                FeedPetIfNeeded(instance, at_home=True)         # feed the pet NOW - fridge is only reachable in this window
         
                 if ENABLE_HUNTING_RUNEBOOK_RECALL:
                         huntingBooks = GetHuntingRunebooks()
                         if huntingBooks:
-                                maxRunes = len(huntingBooks) * 16
-                                if hasattr(instance, 'current_hunting_rune_index'):
-                                        instance.current_hunting_rune_index = (instance.current_hunting_rune_index % maxRunes) + 1
-                                        if hasattr(instance, 'current_hunting_spot_label'):
-                                                api.SysMsg(f"Combat: Recalling to {instance.current_hunting_spot_label}...", 65)
-                                        RecallToHuntingSpot(instance, instance.current_hunting_rune_index, requiredMana=20)
-                                        if hasattr(instance, 'combatWaitingAtHome'):
-                                                instance.combatWaitingAtHome = False
+                                # use-count based rotation; HuntingSpotForUse scans the books for
+                                # marked runes (all 1-16) and never uses unmarked ones
+                                spot = HuntingSpotForUse(getattr(instance, 'current_hunting_rune_index', 0), huntingBooks)
+                                instance.current_hunting_rune_index = getattr(instance, 'current_hunting_rune_index', 0) + 1
+                                if hasattr(instance, 'current_hunting_spot_label'):
+                                        api.SysMsg(f"Combat: Recalling to {instance.current_hunting_spot_label}...", 65)
+                                else:
+                                        api.SysMsg(f"Combat: Recalling to hunting spot #{spot}...", 65)
+                                RecallToHuntingSpot(instance, spot, requiredMana=20)
+                                if hasattr(instance, 'combatWaitingAtHome'):
+                                        instance.combatWaitingAtHome = False
                                 return True
         
                 if hasattr(instance, 'combatWaitingAtHome'):
                         instance.combatWaitingAtHome = True
-                api.SysMsg("Combat: Gold unloaded at home. Standing by (Hunting runebook recall not yet enabled).", 65)
+                if ENABLE_HUNTING_RUNEBOOK_RECALL:
+                        api.SysMsg("Combat: Gold unloaded at home. Standing by - no 'Hunting ...' runebook in backpack.", 33)
+                else:
+                        api.SysMsg("Combat: Gold unloaded at home. Standing by (Hunting runebook recall not yet enabled).", 65)
         return True

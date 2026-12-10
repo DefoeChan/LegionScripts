@@ -22,13 +22,15 @@ class Role_Knight(RoleBase):
         self.wasInCombat = False
 
         # Rail walking (delegated to Role_RailWalker)
-        self.rail_walker = Role_RailWalker(api)
+        self.rail_walker = Role_RailWalker(api, self)
 
         # Attributes expected by Utils.HandleCombatOverweightRecall via hasattr()
         self.activeWaypoints = []
         self.activeAreaName = ""
         self.currentWaypointIndex = -1
         self.combatWaitingAtHome = False
+        self.current_hunting_rune_index = 0   # rotated per unload by HandleCombatOverweightRecall
+        self._petFrenzyRecallAt = 0.0         # cooldown for the emergency pet-frenzy recall
 
     def on_start(self):
         print("[Knight] Starting operations...")
@@ -50,6 +52,22 @@ class Role_Knight(RoleBase):
         if Utils.HandleCombatOverweightRecall(self):
             self.api.Pause(0.5)
             return
+
+        # 3a. Emergency break: if a PROTECTED mobile (own pet, guild character or
+        #     one of their pets) is swinging at us - e.g. after a manual misclick -
+        #     recall home. Pets do not follow player recalls, so the distance resets
+        #     and it calms down; GetAggressiveMobs will never re-target it anyway.
+        if Utils.GetProtectedAggressors():
+            now = time.time()
+            if now - self._petFrenzyRecallAt > 60.0:
+                self._petFrenzyRecallAt = now
+                self.api.SysMsg("Knight: a friendly (guild char/pet) is attacking me! Emergency recall to break the loop.", 29)
+                Utils.SetWarModeSafe(False)
+                self.api.CancelTarget()
+                self.lastTargetSerial = 0
+                if Utils.HandleCombatOverweightRecall(self, force=True):
+                    self.api.Pause(0.5)
+                    return
 
         # 3. Combat vs. Rail Walking
         mobs = Utils.GetAggressiveMobs()
