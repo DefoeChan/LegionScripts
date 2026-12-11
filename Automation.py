@@ -53,19 +53,20 @@ def DetermineRole():
     has_smith = Utils.GetBlacksmithSkill() >= 40.0
     has_tailor = Utils.GetTailoringSkill() >= 40.0
 
-    # Miner: per the build template, Mining >= 40 is the miner marker.
-    # Hunting mode: if Archery is set to "up" on the skill sheet, run that
-    # miner as an Archer Tamer (dungeon hunting) instead of mining.
-    # Checked first because the miner template's high Archery/Taming/Lore
-    # would also satisfy IsArcherTamer().
-    if Utils.GetSkill('Mining') >= 40.0:
-        return "Archer Tamer" if Utils.IsSkillUp('Archery') else "Miner"
-    elif has_smith and has_tailor:
+    # Smithing/tailoring take priority over Mining: blacksmiths mine their own
+    # ore (Mining >= 40), so a Mining-first order would mislabel them as Miner.
+    if has_smith and has_tailor:
         return "Crafter"
     elif has_smith:
         return "Blacksmith"
     elif has_tailor:
         return "Tailor"
+    elif Utils.GetSkill('Mining') >= 40.0:
+        # Miner: per the build template, Mining >= 40 (with no smith/tailoring)
+        # is the miner marker.
+        # Hunting mode: if Archery is set to "up" on the skill sheet, run that
+        # miner as an Archer Tamer (dungeon hunting) instead of mining.
+        return "Archer Tamer" if Utils.IsSkillUp('Archery') else "Miner"
     elif Utils.GetSkill('Lumberjacking') >= 40.0:
         # Lumberjack is knight-like (sword/parry/tactics/bushido/chivalry) but carries
         # Lumberjacking, so it must be matched before IsKnight() swallows it.
