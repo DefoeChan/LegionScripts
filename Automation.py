@@ -53,11 +53,12 @@ def DetermineRole():
     has_smith = Utils.GetBlacksmithSkill() >= 40.0
     has_tailor = Utils.GetTailoringSkill() >= 40.0
 
-    # Blacksmith build (Builds.ods): Mining 100 + Blacksmithing 120 +
-    # Tailoring 120. When ALL THREE are >= 40 the char is the Blacksmith,
-    # not a Miner -- must be checked before the Mining branch or the miner
+    # Single Blacksmith role: Blacksmithing OR Tailoring >= 40. The
+    # blacksmith build (Builds.ods: Mining 100 / Smithing 120 / Tailoring 120)
+    # trains both crafting skills -- there are no separate Crafter/Tailor
+    # roles anymore. Must be checked before the Mining branch or the miner
     # marker (Mining >= 40) swallows him.
-    if Utils.GetSkill('Mining') >= 40.0 and has_smith and has_tailor:
+    if has_smith or has_tailor:
         return "Blacksmith"
     # Miner: per the build template, Mining >= 40 is the miner marker.
     # Hunting mode: if Archery is set to "up" on the skill sheet, run that
@@ -66,12 +67,6 @@ def DetermineRole():
     # Archery/Taming/Lore would also satisfy IsArcherTamer().
     elif Utils.GetSkill('Mining') >= 40.0:
         return "Archer Tamer" if Utils.IsSkillUp('Archery') else "Miner"
-    elif has_smith and has_tailor:
-        return "Crafter"
-    elif has_smith:
-        return "Blacksmith"
-    elif has_tailor:
-        return "Tailor"
     elif Utils.GetSkill('Lumberjacking') >= 40.0:
         # Lumberjack is knight-like (sword/parry/tactics/bushido/chivalry) but carries
         # Lumberjacking, so it must be matched before IsKnight() swallows it.
@@ -188,8 +183,6 @@ def main():
 
         # Map roles that need the same handler
         role_aliases = {
-            "Crafter": "Blacksmith",   # Crafter uses Blacksmith BOD logic
-            "Tailor": "Blacksmith",    # Tailor also handled by Blacksmith role (BODs)
             "Combat (Default)": "Knight"  # Default combat uses Knight logic
         }
         factory_name = role_aliases.get(characterRole, characterRole)
