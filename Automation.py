@@ -53,12 +53,18 @@ def DetermineRole():
     has_smith = Utils.GetBlacksmithSkill() >= 40.0
     has_tailor = Utils.GetTailoringSkill() >= 40.0
 
+    # Blacksmith build (Builds.ods): Mining 100 + Blacksmithing 120 +
+    # Tailoring 120. When ALL THREE are >= 40 the char is the Blacksmith,
+    # not a Miner -- must be checked before the Mining branch or the miner
+    # marker (Mining >= 40) swallows him.
+    if Utils.GetSkill('Mining') >= 40.0 and has_smith and has_tailor:
+        return "Blacksmith"
     # Miner: per the build template, Mining >= 40 is the miner marker.
     # Hunting mode: if Archery is set to "up" on the skill sheet, run that
     # miner as an Archer Tamer (dungeon hunting) instead of mining.
-    # Checked first because the miner template's high Archery/Taming/Lore
-    # would also satisfy IsArcherTamer().
-    if Utils.GetSkill('Mining') >= 40.0:
+    # Checked before IsArcherTamer() because the miner template's high
+    # Archery/Taming/Lore would also satisfy IsArcherTamer().
+    elif Utils.GetSkill('Mining') >= 40.0:
         return "Archer Tamer" if Utils.IsSkillUp('Archery') else "Miner"
     elif has_smith and has_tailor:
         return "Crafter"
