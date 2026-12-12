@@ -39,6 +39,8 @@ class Role_Mage(RoleBase):
         self._noLosSince = {}           # {mob serial: ts we first lost LOS} - unreachable tracking
         self._castFailSerial = 0        # serial of the last failed targeted-spell acquisition
         self._castFailCount = 0         # consecutive acquisition failures on that serial
+        self._meditateStartedAt = 0.0   # ts we started holding to meditate (0 = not meditating)
+        self._meditateGiveUpUntil = 0.0 # cooldown after a failed meditation session
 
         # Rail walking (delegated to Role_RailWalker)
         self.rail_walker = Role_RailWalker(api, self)
@@ -98,8 +100,64 @@ class Role_Mage(RoleBase):
             if self.wasInCombat:
                 self.wasInCombat = False
                 self.api.Pause(2.0)
+            # Not in danger: top mana back up to 90% before moving on to the next target
+            if self.HandleMeditation():
+                self.api.Pause(1.0)
+                return
             # No mobs - walk the rail
             self.rail_walker.main_loop()
+
+    # ------------------------------------------------------------------ #
+    #  Mana Recovery (out of combat)
+    # ------------------------------------------------------------------ #
+    MANA_MEDITATE_PCT = 0.90        # hold and regen until mana >= 90% of ManaMax
+    MEDITATE_TIMEOUT_SEC = 180.0    # give up if regen is not happening (safety)
+    MEDITATE_GIVEUP_SEC = 300.0     # how long to skip meditation after a timeout
+
+    def HandleMeditation(self):
+        """
+        Out-of-combat mana top-off. The caller guarantees no aggressive mobs
+        (not in danger), so we stand still and let the client auto-regen in
+        peace mode until mana reaches 90% of ManaMax, THEN let rail walking /
+        the next engagement resume.
+
+        Safety: if regeneration is not happening (no Meditation skill, blocked
+        spot, lag) we give up after MEDITATE_TIMEOUT_SEC and skip meditation
+        for a few minutes instead of standing here forever.
+
+        Returns True while still meditating this tick.
+        """
+        mana = getattr(self.api.Player, "Mana", None)
+        manaMax = getattr(self.api.Player, "ManaMax", 0) or 0
+        if mana is None or manaMax <= 0:
+            return False
+        if mana >= manaMax * self.MANA_MEDITATE_PCT:
+            self._meditateStartedAt = 0.0
+            return False
+
+        now = time.time()
+        if now < self._meditateGiveUpUntil:
+            return False
+        if Utils.GetSkill('Meditation') < 1.0:
+            return False   # no Meditation skill: standing still would regen nothing
+
+        if self._meditateStartedAt == 0.0:
+            # First tick of a new session: stop moving, cancel targeting, go peace
+            self._meditateStartedAt = now
+            try:
+                self.api.CancelPathfinding()
+            except Exception:
+                pass
+            self.api.CancelTarget()
+            Utils.SetWarModeSafe(False)
+            self.api.SysMsg("Mage: Mana below 90% - holding to meditate.", 33)
+        elif now - self._meditateStartedAt > self.MEDITATE_TIMEOUT_SEC:
+            # Regen not happening - move on, but don't hammer meditation
+            self._meditateStartedAt = 0.0
+            self._meditateGiveUpUntil = now + self.MEDITATE_GIVEUP_SEC
+            self.api.SysMsg("Mage: Meditation timed out - resuming patrol.", 33)
+            return False
+        return True
 
     # ------------------------------------------------------------------ #
     #  Ranged Combat
