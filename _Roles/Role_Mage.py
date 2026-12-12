@@ -206,7 +206,12 @@ class Role_Mage(RoleBase):
         seen = set()
         for m in mobs:
             seen.add(m.Serial)
-            self._mobWatch[m.Serial] = (m.X, m.Y, now)
+            mx, my = int(m.X), int(m.Y)
+            if mx <= 0 or my <= 0:
+                # Position unknown (API couldn't resolve it) - don't track it,
+                # or a (0,0) "corpse" would end up queued later.
+                continue
+            self._mobWatch[m.Serial] = (mx, my, now)
 
         # Drop stale entries (alive but long out of scan range, or handled)
         for s in [s for s, v in self._mobWatch.items() if now - v[2] > self.WATCH_STALE_SEC]:
@@ -226,6 +231,8 @@ class Role_Mage(RoleBase):
 
     def _enqueueCorpse(self, x, y):
         """Queue a death position (max CORPSE_QUEUE_MAX, no near-duplicates)."""
+        if x <= 0 or y <= 0:
+            return                          # invalid/unknown coords - never route there
         for cx, cy in self._corpseQueue:
             if abs(cx - x) <= 1 and abs(cy - y) <= 1:
                 return                      # corpse already queued (stacked kills)
