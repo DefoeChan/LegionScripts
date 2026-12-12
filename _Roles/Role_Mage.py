@@ -30,6 +30,9 @@ class Role_Mage(RoleBase):
     # Flipped to True by Role_DiscordMage
     is_discord_mage = False
 
+    # Minimum seconds a target is held before re-evaluation (anti flip-flop)
+    TARGET_HOLD_MIN_SEC = 4.0
+
     def __init__(self, api):
         super().__init__(api)
         self.name = "Mage"
@@ -44,6 +47,7 @@ class Role_Mage(RoleBase):
         self._noLosSince = {}           # {mob serial: ts we first lost LOS} - unreachable tracking
         self._castFailSerial = 0        # serial of the last failed targeted-spell acquisition
         self._castFailCount = 0         # consecutive acquisition failures on that serial
+        self._targetHeldSince = 0.0     # ts the current target was (re)acquired - target stickiness
         self._meditateStartedAt = 0.0   # ts we started holding to meditate (0 = not meditating)
         self._meditateGiveUpUntil = 0.0 # cooldown after a failed meditation session
         self._meditateLastUse = 0.0     # ts of the last UseSkill('Meditation') call
@@ -311,21 +315,46 @@ class Role_Mage(RoleBase):
             return
 
         inRangeMobs = [m for m in mobs if m.Distance <= 10]
-        targetToAttack = min(inRangeMobs, key=lambda m: getattr(m, "Hits", 100)) if inRangeMobs else mobs[0]
+        now0 = time.time()
 
+        # Target stickiness: hold the current target for TARGET_HOLD_MIN_SEC while
+        # it is still valid (alive in the aggro list, not temp-ignored). Without
+        # this, two mobs (e.g. one inside a house, one outside) make the mage
+        # flip targets every tick, and every flip restarts pathfinding toward
+        # whichever mob is momentarily closer/weaker.
+        held = None
+        if self.lastTargetSerial:
+            ignUntil = Utils.tempIgnore.get(self.lastTargetSerial, 0.0)
+            if now0 >= ignUntil:
+                held = next((m for m in mobs if m.Serial == self.lastTargetSerial), None)
+
+        if held is not None and now0 - self._targetHeldSince < self.TARGET_HOLD_MIN_SEC:
+            targetToAttack = held
+        else:
+            # (Re)evaluate: prefer mobs we have line of sight to (a mob inside a
+            # house should not pull us off the one outside), then lowest Hits.
+            def _sel_key(m):
+                try:
+                    no_los = 0 if m.HasLineOfSightFrom() else 1
+                except Exception:
+                    no_los = 0
+                return (no_los, getattr(m, "Hits", 100))
+            pool = inRangeMobs if inRangeMobs else mobs
+            targetToAttack = min(pool, key=_sel_key)
+            self._targetHeldSince = now0   # each re-evaluation gets a fresh hold window
+
+        self.lastTargetPos = (targetToAttack.X, targetToAttack.Y)
         if self.lastTargetSerial != targetToAttack.Serial:
             self.lastTargetSerial = targetToAttack.Serial
-            self.lastTargetPos = (targetToAttack.X, targetToAttack.Y)
-            self.chaseStartTime = time.time()
+            self.chaseStartTime = now0
         else:
-            self.lastTargetPos = (targetToAttack.X, targetToAttack.Y)
             if targetToAttack.Distance > 10:
-                if time.time() - self.chaseStartTime > 10.0:
-                    Utils.tempIgnore[targetToAttack.Serial] = time.time() + 15.0
+                if now0 - self.chaseStartTime > 10.0:
+                    Utils.tempIgnore[targetToAttack.Serial] = now0 + 15.0
                     self.lastTargetSerial = 0
                     return
             else:
-                self.chaseStartTime = time.time()
+                self.chaseStartTime = now0
 
         # 3. Line-of-sight gate: never spam spells at a mob we cannot see.
         #    Reposition toward it first; if LOS stays broken for 10s (behind a wall /
