@@ -1456,37 +1456,63 @@ def GetPetBodyguard():
         return None
     return GetCachedPet()
 
-def EnsurePetGuarding(throttle_sec=10.0):
+# One-shot guard-command state machine (see EnsurePetGuarding):
+#   idle      -> nothing sent yet (or waiting for the pet to come into sight)
+#   pending   -> "All guard" whispered, waiting for the journal confirmation
+#   confirmed -> '<pet> is now guarding you.' seen; never command again
+_GUARD_STATE = "idle"
+_GUARD_SENT_AT = 0.0
+_GUARD_RETRY_SEC = 10.0   # how long to wait for the confirmation before retrying
+_GUARD_CONFIRM_TEXT = "$is now guarding you"  # regex (InJournal $ prefix); matches '<PetName> is now guarding you.'
+
+def EnsurePetGuarding():
     """
-    Keep a remembered pet in GUARD mode so it protects its owner instead of
-    wandering off in follow/free mode (or staying put). Uses the same chat
-    command the Miner already relies on ("all guard" - TazUO intercepts it as
-    a pet command, so nothing is spoken in-game). No-op when no pet was
-    remembered at start-up (RememberPet) or the player is dead. Re-issues the
-    command at most every `throttle_sec` seconds; setting a pet that is already
-    guarding is harmless, so no mode read-back is needed.
-    Called every tick from the Automation main loop for ALL roles - pets are
-    only commanded when one is actually cached.
+    Whisper "All guard" ONCE at start-up so the remembered pet protects its
+    owner, then verify success via the journal message "<PetName> is now
+    guarding you." (API.InJournal). If that message has not appeared within
+    _GUARD_RETRY_SEC seconds the command is considered failed and is whispered
+    again; once confirmed, this function stays silent forever - it never
+    re-issues the command periodically.
+
+    No-op when no pet was remembered at start-up (RememberPet), while the
+    player is dead, or while the pet is out of sight / down (retries resume
+    when the pet is visible and alive again). Called every tick from the
+    Automation main loop; the state machine makes every tick after the first
+    confirmation a cheap no-op.
     """
+    global _GUARD_STATE, _GUARD_SENT_AT
+    if _GUARD_STATE == "confirmed" or not _PET_SERIAL:
+        return
     try:
-        if not _PET_SERIAL:
-            return
         if getattr(API.Player, "IsDead", False):
             return
         pet = GetCachedPet()
         if pet is None:
             return  # client has no sight of the pet right now; retry next tick
-        # Don't touch anything while the pet looks dead - it will be revived /
-        # re-commanded by HandlePetHealing; skip the chat command meanwhile.
         try:
             if int(getattr(pet, "Hits", 1)) <= 0:
-                return
+                return  # pet is down - HandlePetHealing's domain; command later
         except Exception:
             pass
-        if not CheckTimer('petGuardCmdTimer'):
+
+        if _GUARD_STATE == "idle":
+            # First command of the run: whisper it once.
+            API.WhisperMsg("All guard")
+            _GUARD_STATE = "pending"
+            _GUARD_SENT_AT = time.time()
+            api.SysMsg("Pet Guard: whispered 'All guard' - waiting for confirmation.", 117)
             return
-        API.Say("all guard")
-        SetTimer('petGuardCmdTimer', throttle_sec)
+
+        # pending: look for the confirmation in the journal (consumes the match).
+        if API.InJournal(_GUARD_CONFIRM_TEXT, clearMatches=True):
+            _GUARD_STATE = "confirmed"
+            api.SysMsg("Pet Guard: confirmed - pet is now guarding you.", 117)
+            return
+        if time.time() - _GUARD_SENT_AT >= _GUARD_RETRY_SEC:
+            # No confirmation arrived -> the command failed; whisper it again.
+            API.WhisperMsg("All guard")
+            _GUARD_SENT_AT = time.time()
+            api.SysMsg("Pet Guard: no confirmation received - retrying 'All guard'.", 33)
     except Exception:
         pass
 
