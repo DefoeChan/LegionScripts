@@ -2398,9 +2398,15 @@ def GetHuntingRunebooks(debug=False):
         return [b[2] for b in books]
 
 
-def RecallHomeUsingBook():
+def RecallHomeUsingBook(max_attempts=5):
         """Recalls home using the 'Bleu' runebook (first rune = 'Castle' = home).
-        Magery Recall preferred, Chivalry Sacred Journey fallback."""
+        Magery Recall preferred, Chivalry Sacred Journey fallback.
+
+        Verifies the teleport actually happened (position jump, or we're already
+        standing on the home unload tile) and retries while the client is in its
+        action-wait window ("You must wait to perform another action."). Returns
+        True ONLY on a confirmed teleport, so callers can retry instead of
+        marching home on foot after a failed recall."""
         homeBook = GetHomeRunebook()
         if not homeBook:
             EnsureBackpackOpened()
@@ -2431,12 +2437,39 @@ def RecallHomeUsingBook():
                         _handler()
                 api.Pause(0.5)
     
-        api.CancelTarget()
-        api.UseObject(homeBook.Serial)
-        if api.WaitForGump(0x554B87F3, 5.0):
-            api.ReplyGump(5 if useMagery else 7, 0x554B87F3)
-        api.Pause(4.0)
-        return True
+        buttonID = 5 if useMagery else 7
+        for attempt in range(1, max_attempts + 1):
+            if api.StopRequested or not botActive or api.Player.IsDead:
+                return False
+
+            # Make sure we have mana for THIS attempt (a failed cast may have drained it)
+            if api.Player.Mana < requiredMana:
+                mana_deadline = time.time() + 6.0
+                while (api.Player.Mana < requiredMana and time.time() < mana_deadline
+                       and not api.StopRequested and botActive and not api.Player.IsDead):
+                    api.Pause(0.5)
+
+            start_x, start_y, start_z = int(api.Player.X), int(api.Player.Y), int(api.Player.Z)
+            api.CancelTarget()
+            api.UseObject(homeBook.Serial)
+            if api.WaitForGump(0x554B87F3, 3.0):
+                api.ReplyGump(buttonID, 0x554B87F3)
+
+            # Confirm the teleport actually happened before reporting success:
+            # position must jump (or we're already standing on the unload tile).
+            deadline = time.time() + 4.0
+            while time.time() < deadline and not api.StopRequested and botActive and not api.Player.IsDead:
+                api.Pause(0.25)
+                if (abs(int(api.Player.X) - start_x) > 2
+                        or abs(int(api.Player.Y) - start_y) > 2
+                        or int(api.Player.Z) != start_z
+                        or AtHomeUnloadSpot()):
+                    return True   # teleport confirmed
+            api.SysMsg(f"Recall home: attempt {attempt}/{max_attempts} did not teleport - retrying...", 33)
+            api.Pause(2.0)        # let the "must wait to perform another action" window clear
+
+        api.SysMsg("ERROR: Recall home failed after all attempts - caller will retry.", 33)
+        return False
 
 
 
@@ -2649,4 +2682,7 @@ def HandleCombatOverweightRecall(instance, force=False):
                         api.SysMsg("Combat: Gold unloaded at home. Standing by - no 'Hunting ...' runebook in backpack.", 33)
                 else:
                         api.SysMsg("Combat: Gold unloaded at home. Standing by (Hunting runebook recall not yet enabled).", 65)
+        else:
+                api.SysMsg("Combat: Recall home FAILED - will retry on the next tick.", 33)
+                return False
         return True

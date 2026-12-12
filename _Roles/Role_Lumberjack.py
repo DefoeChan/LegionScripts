@@ -329,8 +329,10 @@ class Role_Lumberjack(RoleBase):
         self.state = "HOME_UNLOAD"
         bp = Utils.GetBackpack()
         self.saved_chopping_spot = None
-        if Utils.RecallHomeUsingBook():
-            self.ResetChoppingTileCaches()
+        if not Utils.RecallHomeUsingBook():
+            API.SysMsg("Lumberjack: Recall home failed - staying put, will retry next cycle.", 33)
+            return   # state stays HOME_UNLOAD -> main loop retries the whole unload cycle
+        self.ResetChoppingTileCaches()
         API.Pause(1.0)
         Utils.PathfindToHomeCoord(timeout_sec=25.0)
         API.Pause(1.0)
