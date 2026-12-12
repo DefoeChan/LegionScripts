@@ -41,6 +41,7 @@ class Role_Mage(RoleBase):
         self._castFailCount = 0         # consecutive acquisition failures on that serial
         self._meditateStartedAt = 0.0   # ts we started holding to meditate (0 = not meditating)
         self._meditateGiveUpUntil = 0.0 # cooldown after a failed meditation session
+        self._meditateLastUse = 0.0     # ts of the last UseSkill('Meditation') call
 
         # Rail walking (delegated to Role_RailWalker)
         self.rail_walker = Role_RailWalker(api, self)
@@ -117,9 +118,9 @@ class Role_Mage(RoleBase):
     def HandleMeditation(self):
         """
         Out-of-combat mana top-off. The caller guarantees no aggressive mobs
-        (not in danger), so we stand still and let the client auto-regen in
-        peace mode until mana reaches 90% of ManaMax, THEN let rail walking /
-        the next engagement resume.
+        (not in danger), so we stand still in peace mode and explicitly use
+        the Meditation skill until mana reaches 90% of ManaMax, THEN let rail
+        walking / the next engagement resume.
 
         Safety: if regeneration is not happening (no Meditation skill, blocked
         spot, lag) we give up after MEDITATE_TIMEOUT_SEC and skip meditation
@@ -144,6 +145,7 @@ class Role_Mage(RoleBase):
         if self._meditateStartedAt == 0.0:
             # First tick of a new session: stop moving, cancel targeting, go peace
             self._meditateStartedAt = now
+            self._meditateLastUse = 0.0
             try:
                 self.api.CancelPathfinding()
             except Exception:
@@ -151,6 +153,13 @@ class Role_Mage(RoleBase):
             self.api.CancelTarget()
             Utils.SetWarModeSafe(False)
             self.api.SysMsg("Mage: Mana below 90% - holding to meditate.", 33)
+
+        # Explicitly use the Meditation skill (re-triggered every 30s in case
+        # the skill use got interrupted, e.g. by a bump or lag spike)
+        if now - self._meditateLastUse >= 30.0:
+            self._meditateLastUse = now
+            if hasattr(self.api, "UseSkill"):
+                self.api.UseSkill('Meditation')
         elif now - self._meditateStartedAt > self.MEDITATE_TIMEOUT_SEC:
             # Regen not happening - move on, but don't hammer meditation
             self._meditateStartedAt = 0.0
