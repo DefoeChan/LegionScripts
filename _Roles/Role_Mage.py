@@ -1,4 +1,5 @@
 import time
+from collections import deque
 
 from _Roles.Role_Base import RoleBase
 from _Roles.Role_RailWalker import Role_RailWalker
@@ -46,6 +47,15 @@ class Role_Mage(RoleBase):
         self._meditateStartedAt = 0.0   # ts we started holding to meditate (0 = not meditating)
         self._meditateGiveUpUntil = 0.0 # cooldown after a failed meditation session
         self._meditateLastUse = 0.0     # ts of the last UseSkill('Meditation') call
+
+        # Corpse tracking for safe looting (mage-combat experiment): remember up
+        # to 10 death positions and loot them only when no mob with line of sight
+        # is within 10 tiles, so we never sprint into a mob group for a corpse.
+        self._mobWatch = {}             # {serial: (x, y, last_seen_ts)}
+        self._corpseQueue = deque()     # [(x, y), ...] death positions awaiting loot
+        self._corpseArrivedAt = 0.0     # ts we stood on the current corpse (autoloot pause)
+        self._corpseAttemptPos = None   # corpse pos we are currently trying to reach
+        self._corpseAttemptStart = 0.0  # ts we started trying to reach it
 
         # Rail walking (delegated to Role_RailWalker)
         self.rail_walker = Role_RailWalker(api, self)
@@ -96,8 +106,9 @@ class Role_Mage(RoleBase):
 
         # 3. Combat vs. Rail Walking
         mobs = Utils.GetAggressiveMobs()
-        if len(mobs) > 0 or not Utils.CheckTimer('lootWaitTimer'):
-            if not self.wasInCombat:
+        self._updateMobWatch(mobs)
+        if len(mobs) > 0 or self._corpseQueue:
+            if len(mobs) > 0 and not self.wasInCombat:
                 self.wasInCombat = True
                 self.api.SysMsg('Mage: Combat engaged!', 33)
             self.HandleMageCombat()
@@ -173,6 +184,103 @@ class Role_Mage(RoleBase):
         return True
 
     # ------------------------------------------------------------------ #
+    #  Corpse Tracking & Safe Looting
+    # ------------------------------------------------------------------ #
+    CORPSE_QUEUE_MAX = 10            # remember at most this many death positions
+    CORPSE_LOOT_PAUSE_SEC = 2.0      # stand on a corpse this long for autoloot
+    CORPSE_REACH_TIMEOUT_SEC = 25.0  # give up on an unreachable corpse
+    WATCH_STALE_SEC = 120.0          # drop watch entries not seen for this long
+
+    def _updateMobWatch(self, mobs):
+        """
+        Track aggressive mobs so we know WHERE fights ended. A serial that
+        vanishes from the aggro list (18-tile scan) is either dead or moved
+        away: confirm with FindObjectSafe - dead/gone => queue its last known
+        position as a corpse to loot later, when the area is safe.
+        """
+        now = time.time()
+        seen = set()
+        for m in mobs:
+            seen.add(m.Serial)
+            self._mobWatch[m.Serial] = (m.X, m.Y, now)
+
+        # Drop stale entries (alive but long out of scan range, or handled)
+        for s in [s for s, v in self._mobWatch.items() if now - v[2] > self.WATCH_STALE_SEC]:
+            self._mobWatch.pop(s, None)
+
+        # Vanished serials: confirm death before queueing the spot
+        for s in [s for s in self._mobWatch if s not in seen]:
+            x, y, _ = self._mobWatch[s]
+            try:
+                obj = Utils.FindObjectSafe(s)
+            except Exception:
+                obj = None
+            if obj is not None and not getattr(obj, "IsDead", False):
+                continue          # alive, just out of aggro range - keep watching
+            self._mobWatch.pop(s, None)
+            self._enqueueCorpse(x, y)
+
+    def _enqueueCorpse(self, x, y):
+        """Queue a death position (max CORPSE_QUEUE_MAX, no near-duplicates)."""
+        for cx, cy in self._corpseQueue:
+            if abs(cx - x) <= 1 and abs(cy - y) <= 1:
+                return                      # corpse already queued (stacked kills)
+        self._corpseQueue.append((x, y))
+        while len(self._corpseQueue) > self.CORPSE_QUEUE_MAX:
+            self._corpseQueue.popleft()
+
+    def _HandleCorpseLooting(self, mobs):
+        """
+        Walk to queued corpses and let autoloot grab them - but ONLY when the
+        area is clear: no aggressive mob WITH LINE OF SIGHT within 10 tiles.
+        Mobs we cannot see (behind walls, etc.) do not block looting, and any
+        visible threat keeps us in normal combat mode instead. Returns True
+        while the mage is looting (or holding for autoloot) this tick.
+        """
+        if not self._corpseQueue:
+            return False
+
+        for m in mobs:
+            if m.Distance > 10:
+                continue
+            try:
+                has_los = bool(m.HasLineOfSightFrom())
+            except Exception:
+                has_los = True   # API without LOS support: treat as a threat
+            if has_los:
+                return False     # clear the area first - normal combat resumes
+
+        px, py = int(self.api.Player.X), int(self.api.Player.Y)
+        idx = min(range(len(self._corpseQueue)),
+                  key=lambda i: Utils.Distance(px, py,
+                                               self._corpseQueue[i][0], self._corpseQueue[i][1]))
+        cx, cy = self._corpseQueue[idx]
+        dist = Utils.Distance(px, py, cx, cy)
+
+        if dist <= 2:
+            # Standing on the corpse: give autoloot a moment, then move on
+            if self._corpseArrivedAt == 0.0:
+                self._corpseArrivedAt = time.time()
+                self._corpseAttemptPos = None
+            elif time.time() - self._corpseArrivedAt >= self.CORPSE_LOOT_PAUSE_SEC:
+                self._corpseQueue.remove((cx, cy))
+                self._corpseArrivedAt = 0.0
+            return True
+
+        # En route: give up on corpses we cannot reach (blocked, cleaned up, etc.)
+        if self._corpseAttemptPos != (cx, cy):
+            self._corpseAttemptPos = (cx, cy)
+            self._corpseAttemptStart = time.time()
+            self._corpseArrivedAt = 0.0
+        elif time.time() - self._corpseAttemptStart > self.CORPSE_REACH_TIMEOUT_SEC:
+            self._corpseQueue.remove((cx, cy))
+            self._corpseAttemptPos = None
+            self.api.SysMsg(f"Mage: corpse at ({cx},{cy}) unreachable - dropping it.", 33)
+        else:
+            Utils.RunToTile(cx, cy)
+        return True
+
+    # ------------------------------------------------------------------ #
     #  Ranged Combat
     # ------------------------------------------------------------------ #
     def HandleMageCombat(self):
@@ -180,10 +288,12 @@ class Role_Mage(RoleBase):
         Ranged Mage / Discord Mage combat:
         - Never uses WarMode / API.Attack() so the client never rushes into melee range.
         - Backs off (kites) whenever any aggressive enemy gets within <= 5 tiles.
-        - Holds at 6-8 tiles to cast Honor, debuffs, and offensive spells safely from range.
+        - Holds at 6-10 tiles to cast Honor, debuffs, and offensive spells safely from range.
+        - Loots queued corpses only once the area is clear (see _HandleCorpseLooting).
         """
         mobs = Utils.GetAggressiveMobs()
-        if Utils.IsWaitingForLoot(mobs):
+        self._updateMobWatch(mobs)
+        if self._HandleCorpseLooting(mobs):
             return
 
         if not mobs:
@@ -216,9 +326,6 @@ class Role_Mage(RoleBase):
                     return
             else:
                 self.chaseStartTime = time.time()
-
-        # Record the live target so IsWaitingForLoot holds near its corpse for autoloot after the kill
-        Utils.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
 
         # 3. Line-of-sight gate: never spam spells at a mob we cannot see.
         #    Reposition toward it first; if LOS stays broken for 10s (behind a wall /
