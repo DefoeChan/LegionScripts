@@ -1236,6 +1236,11 @@ def GetProtectedAggressors():
             out.append(m)
     return out
 
+# Attack target search radius (tiles). Narrowed from 18 to 10 so the
+# characters don't lock onto / pathfind toward mobs behind walls in tight
+# dungeons ("no route" stalls). Still generous for spell range (10) + melee.
+ATTACK_SCAN_RANGE = 10
+
 def GetAggressiveMobs():
         passiveAnimalBodyIDs = {
             0x00D9, 0x00C9, 0x00C8, 0x00E2, 0x00E4, 0x00CC, 0x00DC, 0x00D6, 0x00E1, 0x00D3,
@@ -1263,7 +1268,7 @@ def GetAggressiveMobs():
         validMobiles = []
     
         for m in rawMobiles:
-            if not m or m.Serial == playerSerial or m.Distance > 18 or m.IsDead:
+            if not m or m.Serial == playerSerial or m.Distance > ATTACK_SCAN_RANGE or m.IsDead:
                 continue
             if IsProtectedTarget(m):
                 continue  # guild char/pet / own pet / friend: never a target, even mid-fight

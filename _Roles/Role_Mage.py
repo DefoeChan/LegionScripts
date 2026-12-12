@@ -212,7 +212,7 @@ class Role_Mage(RoleBase):
     def _updateMobWatch(self, mobs):
         """
         Track aggressive mobs so we know WHERE fights ended. A serial that
-        vanishes from the aggro list (18-tile scan) is either dead or moved
+        vanishes from the aggro list (10-tile scan) is either dead or moved
         away: confirm with FindObjectSafe - dead/gone => queue its last known
         position as a corpse to loot later, when the area is safe.
         """
