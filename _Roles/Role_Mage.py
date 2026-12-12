@@ -195,6 +195,20 @@ class Role_Mage(RoleBase):
     CORPSE_REACH_TIMEOUT_SEC = 25.0  # give up on an unreachable corpse
     WATCH_STALE_SEC = 120.0          # drop watch entries not seen for this long
 
+    def ForgetCorpseMemory(self):
+        """Drop ALL memorized fight/loot positions (corpse queue, dead-mob watch,
+        no-LOS tracking, target hold). Called by Utils.HandleCombatOverweight-
+        Recall once a home recall is confirmed: those corpses are back in the
+        hunting area, and stale watch entries would otherwise get re-queued as
+        unreachable loot when their serials vanish from the aggro scan."""
+        self._corpseQueue.clear()
+        self._mobWatch.clear()
+        self._noLosSince.clear()
+        self._corpseArrivedAt = 0.0
+        self._corpseAttemptPos = None
+        self._corpseAttemptStart = 0.0
+        self._targetHeldSince = 0.0
+
     def _updateMobWatch(self, mobs):
         """
         Track aggressive mobs so we know WHERE fights ended. A serial that

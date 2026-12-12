@@ -2648,6 +2648,14 @@ def HandleCombatOverweightRecall(instance, force=False):
         if hasattr(instance, 'wasInCombat'): instance.wasInCombat = False
         
         if RecallHomeUsingBook():
+                # We're home: any memorized fight/loot positions from the hunting
+                # area are stale now - forget them. Roles that track death spots
+                # expose ForgetCorpseMemory() (Mage is the only one today). This
+                # also stops the dead-mob watch from re-queueing vanished mobs'
+                # old positions as unreachable corpses once we're far away.
+                forget = getattr(instance, "ForgetCorpseMemory", None)
+                if callable(forget):
+                        forget()
                 PathfindToHomeCoord(timeout_sec=25.0)
                 if not AtHomeUnloadSpot():
                         api.SysMsg("Combat: NOT on the exact home unload spot - nothing unloaded; standing by at home.", 33)
