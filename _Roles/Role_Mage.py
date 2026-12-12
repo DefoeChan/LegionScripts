@@ -36,6 +36,9 @@ class Role_Mage(RoleBase):
         self.wasInCombat = False
         self.discordedTargets = {}      # {mob serial: expiry ts} for bard debuffs
         self._petFrenzyRecallAt = 0.0   # cooldown for the emergency recall
+        self._noLosSince = {}           # {mob serial: ts we first lost LOS} - unreachable tracking
+        self._castFailSerial = 0        # serial of the last failed targeted-spell acquisition
+        self._castFailCount = 0         # consecutive acquisition failures on that serial
 
         # Rail walking (delegated to Role_RailWalker)
         self.rail_walker = Role_RailWalker(api, self)
@@ -146,19 +149,42 @@ class Role_Mage(RoleBase):
         # Record the live target so IsWaitingForLoot holds near its corpse for autoloot after the kill
         Utils.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
 
-        # 3. Always Honor the target first if it is at full health
+        # 3. Line-of-sight gate: never spam spells at a mob we cannot see.
+        #    Reposition toward it first; if LOS stays broken for 10s (behind a wall /
+        #    across a door) temp-ignore it so we stop stalling and pick another fight.
+        now = time.time()
+        for s in [s for s, t in self._noLosSince.items() if now - t > 60.0]:
+            self._noLosSince.pop(s, None)
+        has_los = True
+        try:
+            has_los = bool(targetToAttack.HasLineOfSightFrom())
+        except Exception:
+            has_los = True   # API without LOS support: keep the old behavior
+        if not has_los:
+            first = self._noLosSince.setdefault(targetToAttack.Serial, now)
+            if now - first > 10.0:
+                Utils.tempIgnore[targetToAttack.Serial] = now + 20.0
+                self._noLosSince.pop(targetToAttack.Serial, None)
+                self.lastTargetSerial = 0
+                self.api.CancelTarget()
+                return
+            Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
+            return
+        self._noLosSince.pop(targetToAttack.Serial, None)
+
+        # 4. Always Honor the target first if it is at full health
         Utils.TryHonorFullHealthTarget(targetToAttack)
 
-        # 4. Move closer ONLY if target is beyond max casting range (> 8 tiles)
+        # 5. Move closer ONLY if target is beyond max casting range (> 8 tiles)
         if targetToAttack.Distance > MAGE_MAX_CAST_DIST:
             Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
-        # 5. Discordance / Peacemaking debuff if Discord Mage
+        # 6. Discordance / Peacemaking debuff if Discord Mage
         if self.is_discord_mage:
             self.TryBardDebuffTarget(targetToAttack)
 
-        # 6. Defensive / utility buffs (Attune Weapon)
+        # 7. Defensive / utility buffs (Attune Weapon)
         spellweaving = Utils.GetSkill('Spellweaving')
         mana = getattr(self.api.Player, "Mana", 100)
         if spellweaving >= 50.0 and mana >= 24 and Utils.CheckTimer('attuneWeaponTimer'):
@@ -168,7 +194,7 @@ class Role_Mage(RoleBase):
             Utils.SetTimer('mageCastTimer', 1.5)
             return
 
-        # 7. Offensive spell rotation from safe ranged distance
+        # 8. Offensive spell rotation from safe ranged distance
         if not Utils.CheckTimer('mageCastTimer'):
             return
 
@@ -182,35 +208,50 @@ class Role_Mage(RoleBase):
             self.api.CastSpell('Wither')
             Utils.SetTimer('mageCastTimer', 2.2)
         elif eval_intel < 50.0 and magery >= 50.0 and mana >= 14:
-            self.api.CancelTarget()
-            self.api.CastSpell('Mind Blast')
-            if self.api.WaitForTarget(timeout=2.4):
-                self.api.Target(targetToAttack.Serial)
-            Utils.SetTimer('mageCastTimer', 2.1)
+            self._CastTargetedSpell('Mind Blast', targetToAttack.Serial, 2.4, 2.1)
         elif magery >= 70.0 and mana >= 40 and getattr(targetToAttack, "Hits", 0) > 60:
-            self.api.CancelTarget()
-            self.api.CastSpell('Flamestrike')
-            if self.api.WaitForTarget(timeout=2.8):
-                self.api.Target(targetToAttack.Serial)
-            Utils.SetTimer('mageCastTimer', 2.4)
+            self._CastTargetedSpell('Flamestrike', targetToAttack.Serial, 2.8, 2.4)
         elif magery >= 60.0 and mana >= 20:
-            self.api.CancelTarget()
-            self.api.CastSpell('Energy Bolt')
-            if self.api.WaitForTarget(timeout=2.5):
-                self.api.Target(targetToAttack.Serial)
-            Utils.SetTimer('mageCastTimer', 2.1)
+            self._CastTargetedSpell('Energy Bolt', targetToAttack.Serial, 2.5, 2.1)
         elif magery >= 40.0 and mana >= 11:
-            self.api.CancelTarget()
-            self.api.CastSpell('Lightning')
-            if self.api.WaitForTarget(timeout=2.0):
-                self.api.Target(targetToAttack.Serial)
-            Utils.SetTimer('mageCastTimer', 1.8)
+            self._CastTargetedSpell('Lightning', targetToAttack.Serial, 2.0, 1.8)
         elif magery >= 30.0 and mana >= 9:
-            self.api.CancelTarget()
-            self.api.CastSpell('Fireball')
-            if self.api.WaitForTarget(timeout=1.8):
-                self.api.Target(targetToAttack.Serial)
-            Utils.SetTimer('mageCastTimer', 1.6)
+            self._CastTargetedSpell('Fireball', targetToAttack.Serial, 1.8, 1.6)
+
+    # ------------------------------------------------------------------ #
+    #  Targeted Spell Cast Helper
+    # ------------------------------------------------------------------ #
+    def _CastTargetedSpell(self, spellName, serial, wait_timeout, cast_delay):
+        """
+        Casts a targeted spell at `serial`. Returns True when the client acquired
+        the target and it was applied, False when acquisition timed out (no LOS,
+        out of range, target moved). Consecutive acquisition failures on the same
+        mob temp-ignore it after 3 tries, so the mage never stands stuck spamming
+        spells at an unreachable monster.
+        """
+        self.api.CancelTarget()
+        self.api.CastSpell(spellName)
+        now = time.time()
+        if self.api.WaitForTarget(timeout=wait_timeout):
+            self.api.Target(serial)
+            self._castFailSerial = 0
+            self._castFailCount = 0
+            Utils.SetTimer('mageCastTimer', cast_delay)
+            return True
+
+        # Acquisition timed out - count consecutive failures per serial
+        if self._castFailSerial == serial:
+            self._castFailCount += 1
+        else:
+            self._castFailSerial = serial
+            self._castFailCount = 1
+        Utils.SetTimer('mageCastTimer', cast_delay)
+        if self._castFailCount >= 3:
+            Utils.tempIgnore[serial] = now + 15.0
+            self._castFailSerial = 0
+            self._castFailCount = 0
+            self.lastTargetSerial = 0
+        return False
 
     # ------------------------------------------------------------------ #
     #  Bard Debuff (Discord Mage only)
