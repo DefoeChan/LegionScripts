@@ -273,16 +273,16 @@ class Role_Mage(RoleBase):
         necro = Utils.GetSkill('Necromancy')
         nearbyCount = sum(1 for m in mobs if m.Distance <= 2)
 
-        # Fireball-first experiment (mage-combat branch): Fireball is the main
-        # combat spell. Wither stays only as an AoE exception when swarmed at
-        # melee range. The old rotation (Mind Blast / Flamestrike / Energy Bolt /
-        # Lightning) lives on master if we want to A/B test it again.
+        # Energy Bolt experiment (mage-combat branch): Energy Bolt is the main
+        # combat spell (Magery 42+ spell; faster travel than Fireball, no arc).
+        # Wither stays only as an AoE exception when swarmed at melee range.
+        # Fireball-first variant was b20876c; old full rotation lives on master.
         if necro >= 60.0 and nearbyCount >= 2 and mana >= 23:
             self.api.CancelTarget()
             self.api.CastSpell('Wither')
             Utils.SetTimer('mageCastTimer', 2.2)
-        elif magery >= 30.0 and mana >= 9:
-            self._CastTargetedSpell('Fireball', targetToAttack.Serial, 1.8, 1.6)
+        elif magery >= 60.0 and mana >= 20:
+            self._CastTargetedSpell('Energy Bolt', targetToAttack.Serial, 2.5, 2.1)
 
     # ------------------------------------------------------------------ #
     #  Targeted Spell Cast Helper
