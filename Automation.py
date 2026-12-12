@@ -232,6 +232,10 @@ def main():
                 except Exception as fe:
                     LogError(f"FeedPetIfNeeded: {fe}")
                 try:
+                    Utils.EnsurePetGuarding()     # keep any tamed pet in GUARD mode protecting its owner (no-op without a pet)
+                except Exception as ge:
+                    LogError(f"EnsurePetGuarding: {ge}")
+                try:
                     Utils.CheckRewardToken()   # announce reward tokens found in the backpack in guild channel (throttled to 10 min internally)
                 except Exception as re_:
                     LogError(f"CheckRewardToken: {re_}")

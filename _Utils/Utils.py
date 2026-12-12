@@ -1456,6 +1456,40 @@ def GetPetBodyguard():
         return None
     return GetCachedPet()
 
+def EnsurePetGuarding(throttle_sec=10.0):
+    """
+    Keep a remembered pet in GUARD mode so it protects its owner instead of
+    wandering off in follow/free mode (or staying put). Uses the same chat
+    command the Miner already relies on ("all guard" - TazUO intercepts it as
+    a pet command, so nothing is spoken in-game). No-op when no pet was
+    remembered at start-up (RememberPet) or the player is dead. Re-issues the
+    command at most every `throttle_sec` seconds; setting a pet that is already
+    guarding is harmless, so no mode read-back is needed.
+    Called every tick from the Automation main loop for ALL roles - pets are
+    only commanded when one is actually cached.
+    """
+    try:
+        if not _PET_SERIAL:
+            return
+        if getattr(API.Player, "IsDead", False):
+            return
+        pet = GetCachedPet()
+        if pet is None:
+            return  # client has no sight of the pet right now; retry next tick
+        # Don't touch anything while the pet looks dead - it will be revived /
+        # re-commanded by HandlePetHealing; skip the chat command meanwhile.
+        try:
+            if int(getattr(pet, "Hits", 1)) <= 0:
+                return
+        except Exception:
+            pass
+        if not CheckTimer('petGuardCmdTimer'):
+            return
+        API.Say("all guard")
+        SetTimer('petGuardCmdTimer', throttle_sec)
+    except Exception:
+        pass
+
 def get_pet_food_ids(role_name):
     """
     Ordered list of food graphics to try for a given role's pet.
