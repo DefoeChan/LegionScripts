@@ -266,22 +266,17 @@ class Role_Mage(RoleBase):
             return
 
         magery = Utils.GetSkill('Magery')
-        eval_intel = Utils.GetEvalIntelSkill()
         necro = Utils.GetSkill('Necromancy')
         nearbyCount = sum(1 for m in mobs if m.Distance <= 2)
 
+        # Fireball-first experiment (mage-combat branch): Fireball is the main
+        # combat spell. Wither stays only as an AoE exception when swarmed at
+        # melee range. The old rotation (Mind Blast / Flamestrike / Energy Bolt /
+        # Lightning) lives on master if we want to A/B test it again.
         if necro >= 60.0 and nearbyCount >= 2 and mana >= 23:
             self.api.CancelTarget()
             self.api.CastSpell('Wither')
             Utils.SetTimer('mageCastTimer', 2.2)
-        elif eval_intel < 50.0 and magery >= 50.0 and mana >= 14:
-            self._CastTargetedSpell('Mind Blast', targetToAttack.Serial, 2.4, 2.1)
-        elif magery >= 70.0 and mana >= 40 and getattr(targetToAttack, "Hits", 0) > 60:
-            self._CastTargetedSpell('Flamestrike', targetToAttack.Serial, 2.8, 2.4)
-        elif magery >= 60.0 and mana >= 20:
-            self._CastTargetedSpell('Energy Bolt', targetToAttack.Serial, 2.5, 2.1)
-        elif magery >= 40.0 and mana >= 11:
-            self._CastTargetedSpell('Lightning', targetToAttack.Serial, 2.0, 1.8)
         elif magery >= 30.0 and mana >= 9:
             self._CastTargetedSpell('Fireball', targetToAttack.Serial, 1.8, 1.6)
 
