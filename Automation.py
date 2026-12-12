@@ -232,7 +232,7 @@ def main():
                 except Exception as fe:
                     LogError(f"FeedPetIfNeeded: {fe}")
                 try:
-                    Utils.EnsurePetGuarding()     # keep any tamed pet in GUARD mode protecting its owner (no-op without a pet)
+                    Utils.EnsurePetGuarding()     # one-shot at start: whisper 'All guard', retry until the journal confirms; no-op without a pet
                 except Exception as ge:
                     LogError(f"EnsurePetGuarding: {ge}")
                 try:
