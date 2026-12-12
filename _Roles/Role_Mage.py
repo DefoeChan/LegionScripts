@@ -2,7 +2,11 @@ import time
 
 from _Roles.Role_Base import RoleBase
 from _Roles.Role_RailWalker import Role_RailWalker
-from _Data.Data_Config import MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST
+from _Data.Data_Config import MAGE_MIN_SAFE_DIST
+
+# ML-era magery spells reach 10 tiles. Engage from there instead of closing in
+# to MAGE_MAX_CAST_DIST (8); ArcherTamer keeps its own hold distance.
+MAGE_SPELL_RANGE = 10
 from _Data.Data_Items import instruments
 import _Utils.Utils as Utils
 
@@ -13,7 +17,7 @@ class Role_Mage(RoleBase):
     - Kites enemies (never uses WarMode / API.Attack(), so the client never
       rushes into melee range).
     - Backs off whenever an aggressive mob gets within MAGE_MIN_SAFE_DIST tiles
-      and holds at MAGE_MAX_CAST_DIST to cast Honor, debuffs and offensive
+      and holds at MAGE_SPELL_RANGE (10) to cast Honor, debuffs and offensive
       spells safely from range.
     - Walks the facet rail whenever no hostile mobs are around (delegated to
       Role_RailWalker, same as the Knight).
@@ -186,7 +190,7 @@ class Role_Mage(RoleBase):
             return
 
         # 1. Back off immediately if any aggressive mob gets too close (<= 5 tiles)
-        is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST)
+        is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_SPELL_RANGE)
 
         # 2. Heal / cure self (can be cast while retreating or at safe distance)
         if self.HandleMageHealing():
@@ -242,8 +246,8 @@ class Role_Mage(RoleBase):
         # 4. Always Honor the target first if it is at full health
         Utils.TryHonorFullHealthTarget(targetToAttack)
 
-        # 5. Move closer ONLY if target is beyond max casting range (> 8 tiles)
-        if targetToAttack.Distance > MAGE_MAX_CAST_DIST:
+        # 5. Move closer ONLY if target is beyond spell range (> 10 tiles)
+        if targetToAttack.Distance > MAGE_SPELL_RANGE:
             Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
