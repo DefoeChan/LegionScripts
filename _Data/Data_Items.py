@@ -27,6 +27,7 @@ CRAFTING_RESOURCES_BAG = 0x400DA707  # Crafting resources bag where ingots, clot
 LEATHER_BAG = 0x40DD88CF             # Dedicated Leather Bag (in backpack) - cut leather is offloaded here when home
 CUT_LEATHER_ID = 0x1081              # The single "cut leather" graphic from cutting hides (all hues); only this goes to LEATHER_BAG
 FRIDGE_BAG = 0x40B633E8              # Fridge (home) - meat & apples are offloaded here when home
+SKILLET_BAG = 0x40B633EF             # Dedicated Skillet Bag - stocked by the Blacksmith via Tinkering
 MEAT_ID = 0x09F1                     # Cut of Raw Ribs (pet food + cooking ingredient)
 COOKED_RIBS_ID = 0x09F2              # Cooked Cut of Ribs (cooking result -> back to fridge)
 SKILLET_ID = 0x097F                  # Skillet (holds the raw rib while cooking on the hearth)

@@ -1910,12 +1910,12 @@ def EnsureTongsStock():
 
 
 def EnsureSkilletStock():
-        """Keeps skillets stocked (they wear out with cooking use).
-        Same Tools-category sub-menu path as Tongs (button 128, page 2).
+        """Keeps skillets stocked in the dedicated skillet bag (they wear out with
+        cooking use). Same Tools-category sub-menu path as Tongs (button 128, page 2).
         1 skillet is retained in the backpack so the hearth cook gump can see it."""
         EnsureTinkeredItemStock(
             SKILLET_ID,
-            smithHammerBagSerial,
+            SKILLET_BAG,
             skilletGumpButton,
             SKILLET_STOCK_TARGET,
             1,
