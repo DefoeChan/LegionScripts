@@ -8,7 +8,7 @@ from _Data.Data_Items import *
 from _Data.Data_Config import (
     WAYPOINT_DETECT_RANGE, MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST,
     ENABLE_HUNTING_RUNEBOOK_RECALL, HUNTING_MARKED_RUNES_PER_BOOK,
-    PICKAXE_STOCK_TARGET, PEN_STOCK_TARGET, TONGS_STOCK_TARGET,
+    PICKAXE_STOCK_TARGET, PEN_STOCK_TARGET, TONGS_STOCK_TARGET, SKILLET_STOCK_TARGET,
     SEWING_KIT_STOCK_TARGET, FLETCHING_TOOL_STOCK_TARGET, DRAW_KNIFE_STOCK_TARGET,
     bandageCooldownSec, bushidoSpellCooldownSec, lootDelaySec,
     petHealThresholdPct, petHealCooldownSec, petCureCooldownSec, petFeedIntervalSec
@@ -1904,6 +1904,22 @@ def EnsureTongsStock():
             TONGS_STOCK_TARGET,
             1,
             "Tongs",
+            retain_in_backpack=1,
+            category_button=tongsCategoryButton
+        )
+
+
+def EnsureSkilletStock():
+        """Keeps skillets stocked (they wear out with cooking use).
+        Same Tools-category sub-menu path as Tongs (button 128, page 2).
+        1 skillet is retained in the backpack so the hearth cook gump can see it."""
+        EnsureTinkeredItemStock(
+            SKILLET_ID,
+            smithHammerBagSerial,
+            skilletGumpButton,
+            SKILLET_STOCK_TARGET,
+            1,
+            "Skillet",
             retain_in_backpack=1,
             category_button=tongsCategoryButton
         )
