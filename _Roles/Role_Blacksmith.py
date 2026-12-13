@@ -81,6 +81,7 @@ class Role_Blacksmith(RoleBase):
             Utils.EnsurePickaxeStock()
             Utils.EnsurePenStock()
             Utils.EnsureTongsStock()
+            Utils.EnsureSkilletStock()
             Utils.EnsureSewingKitStock()
             Utils.EnsureFletchingToolStock()
             Utils.EnsureDrawKnifeStock()
