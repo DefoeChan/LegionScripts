@@ -9,9 +9,11 @@
 #   - FLETCHING     (use a Fletcher's Tool - Data_Items.fletchingToolItemID)
 #   - COOKING       (use a Skillet - Data_Items.SKILLET_ID 0x097F)
 #
-# Same trick as Dump_Tailoring_Gump.py / Dump_Tinkering_Gump.py:
-# every crafting menu on Crossroads reuses gump 0x38920ABD
-# (Data_Items.craftingGumpID). The root view is dumped, then
+# Same trick as Dump_Tailoring_Gump.py / Dump_Tinkering_Gump.py.
+# NOTE: the blacksmithing gump did NOT appear under 0x38920ABD in
+# testing (2026-12-14), so the real gump id per skill is
+# DISCOVERED at runtime by diffing GetAllGumps() before/after
+# using the tool. The root view is dumped, then
 # every CATEGORY button probe (every 7th button: 1, 8, 15...)
 # is clicked and dumped so sub-menus are captured too.
 #
@@ -69,6 +71,11 @@ ITEM_BUTTONS = {0, 22, 23, 37, 44, 86, 114, 128, 142, 156}
 # Category probes: every 7th button (id % 7 == 1), same grid as
 # the tailoring / tinkering dumps.
 CATEGORY_BUTTONS = [b for b in range(1, 200, 7) if b not in ITEM_BUTTONS]
+
+# Gump id actually opened for the CURRENT skill. Discovered at
+# runtime via GetAllGumps() diffing (menus may not all share
+# Data_Items.craftingGumpID on this shard).
+SKILL_GUMP = CRAFT_GUMP
 
 OUT_PATH = None  # set at runtime, next to this script
 _seen_views = set()   # PacketGumpText hashes already dumped (per file)
@@ -132,11 +139,11 @@ def gump_dump_text():
     parts = []
     try:
         parts.append("-- GetGumpContents --")
-        parts.append(API.GetGumpContents(CRAFT_GUMP) or "(empty)")
+        parts.append(API.GetGumpContents(SKILL_GUMP) or "(empty)")
     except Exception as e:
         parts.append("-- GetGumpContents failed: " + str(e) + " --")
     try:
-        g = API.GetGump(CRAFT_GUMP)
+        g = API.GetGump(SKILL_GUMP)
         raw = getattr(g, "PacketGumpText", None) if g is not None else None
         parts.append("-- PacketGumpText --")
         parts.append(raw if raw else "(empty)")
@@ -145,19 +152,57 @@ def gump_dump_text():
     return "\n".join(parts)
 
 
+def get_all_gump_ids():
+    """Ids of all currently open gumps (best effort across attr names)."""
+    ids = []
+    try:
+        for g in (API.GetAllGumps() or []):
+            for attr in ("ID", "GumpID", "Id", "id", "Serial"):
+                v = getattr(g, attr, None)
+                if isinstance(v, int):
+                    ids.append(v)
+                    break
+    except Exception as e:
+        log("GetAllGumps failed: " + str(e))
+    return ids
+
+
+def wait_for_new_gump(before, timeout):
+    """Poll until the known craft gump opens OR a brand-new gump id
+    appears. Sets SKILL_GUMP to the id to work with."""
+    global SKILL_GUMP
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if API.WaitForGump(CRAFT_GUMP, 0.3):
+            SKILL_GUMP = CRAFT_GUMP
+            return True
+        try:
+            new = [i for i in get_all_gump_ids() if i not in before]
+        except Exception:
+            new = []
+        if new:
+            log("discovered gump ids: " + ", ".join(hex(i) for i in new))
+            SKILL_GUMP = new[0]
+            return True
+        API.Pause(0.3)
+    return False
+
+
 def use_and_wait(ser, timeout=5.0):
     API.CancelTarget()
+    before = set(get_all_gump_ids())
     API.UseObject(ser)
     API.Pause(0.4)
-    return API.WaitForGump(CRAFT_GUMP, timeout)
+    return wait_for_new_gump(before, timeout)
 
 
 def manual_fallback(skill_name, tool_ser):
     """Last resort: ask the user to open the menu manually."""
     API.SysMsg("[Dump] " + skill_name + ": gump did not open - double-click your "
-               + skill_name + " tool/hearth NOW (20s)", 33)
+               + skill_name + " tool NOW (20s)", 33)
     log(skill_name + ": waiting up to 20s for manual gump open...")
-    if API.WaitForGump(CRAFT_GUMP, 20.0):
+    before = set(get_all_gump_ids())
+    if wait_for_new_gump(before, 20.0):
         log(skill_name + ": gump opened manually")
         return True
     log("FAIL: " + skill_name + " gump never opened - skipping")
@@ -166,7 +211,8 @@ def manual_fallback(skill_name, tool_ser):
 
 def dump_skill(name, tool_ser, reopen):
     """Dump root + all category views for one skill menu."""
-    global _done
+    global _done, SKILL_GUMP
+    SKILL_GUMP = CRAFT_GUMP
     log("=" * 50)
     log("SKILL: " + name.upper())
     if tool_ser is None:
@@ -192,7 +238,7 @@ def dump_skill(name, tool_ser, reopen):
     # category probes: close, reopen, click category, compare
     for cat in CATEGORY_BUTTONS:
         try:
-            API.CloseGump(CRAFT_GUMP)
+            API.CloseGump(SKILL_GUMP)
         except Exception:
             pass
         API.Pause(0.3)
@@ -200,9 +246,9 @@ def dump_skill(name, tool_ser, reopen):
             log("category " + str(cat) + ": could not reopen gump - aborting remaining categories")
             return
         before = gump_dump_text()
-        API.ReplyGump(cat, CRAFT_GUMP)
+        API.ReplyGump(cat, SKILL_GUMP)
         API.Pause(0.8)
-        if not API.WaitForGump(CRAFT_GUMP, 3.0):
+        if not API.WaitForGump(SKILL_GUMP, 3.0):
             log("category " + str(cat) + ": gump closed - aborting remaining categories")
             return
         after = gump_dump_text()
@@ -218,7 +264,7 @@ def dump_skill(name, tool_ser, reopen):
         log("category " + str(cat) + " dumped (" + str(_done) + " new views so far)")
 
     try:
-        API.CloseGump(CRAFT_GUMP)
+        API.CloseGump(SKILL_GUMP)
     except Exception:
         pass
 
