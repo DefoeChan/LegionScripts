@@ -16,8 +16,10 @@
 #
 # SAFETY - the cooking gump is NOT read-only like the craft menus:
 #  - known live buttons are NEVER clicked: 0 EXIT, 21 MAKE LAST,
-#    22 select ribs, 37 COOK (really cooks!), 42/49/63 repair/mark/
-#    enhance
+#    37 COOK (really cooks!), 42/49/63 repair/mark/enhance.
+#    NOTE: button 22 IS a category here (Grill/Barbecue area) - the
+#    root dump of 2026-12-14 proved it sits in the left column, so
+#    it is NOT excluded.
 #  - probes are DISCOVERED from the gump text at runtime and only
 #    LEFT-COLUMN buttons (x <= 50, the category rail) are ever
 #    clicked; item/notice-area buttons are never touched, so no
@@ -53,7 +55,10 @@ except Exception:
 RAW_FOOD_ID = 0x09F1   # cut of raw ribs - needed in the backpack or the gump won't open
 
 # Buttons that must NEVER be clicked on the COOKING gump.
-EXCLUDED = {0, 21, 22, 37, 42, 49, 63}
+# 22 is NOT in here: the root dump shows it is a left-column
+# category button (Training.py's COOK_GUMP_SELECT_BTN=22 is the
+# same button id reused inside the item/selection view).
+EXCLUDED = {0, 21, 37, 42, 49, 63}
 
 OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cooking_gump_dump.txt")
 
@@ -177,7 +182,7 @@ def left_column_buttons(view_text):
         if not line.startswith("button "):
             continue
         parts = line.split()
-        if len(parts) < 9:
+        if len(parts) < 8:
             continue
         try:
             x = int(parts[1])
