@@ -10,10 +10,12 @@
 #   - COOKING       (use a Skillet - Data_Items.SKILLET_ID 0x097F)
 #
 # Same trick as Dump_Tailoring_Gump.py / Dump_Tinkering_Gump.py.
-# NOTE: the blacksmithing gump did NOT appear under 0x38920ABD in
-# testing (2026-12-14), so the real gump id per skill is
-# DISCOVERED at runtime by diffing GetAllGumps() before/after
-# using the tool. The root view is dumped, then
+# The earlier blacksmithing failure was a wrong tool graphic
+# (tongs are Data_Items.tongsItemID 0x0FBB, same as Role_Blacksmith
+# uses: FindType -> UseObject -> WaitForGump(craftingGumpID)).
+# As a safety net the real gump id is still DISCOVERED at runtime
+# by diffing GetAllGumps() before/after using the tool.
+# The root view is dumped, then
 # every CATEGORY button probe (every 7th button: 1, 8, 15...)
 # is clicked and dumped so sub-menus are captured too.
 #
@@ -47,6 +49,7 @@ try:
         carpentryToolBagSerial as CARPENTRY_BAG,
         fletchingToolBagSerial as FLETCH_BAG,
         smithHammerBagSerial as SMITH_BAG,
+        tongsItemID as TONGS_GRAPHIC,
         SKILLET_ID as SKILLET_GRAPHIC,
         SKILLET_BAG,
     )
@@ -57,13 +60,15 @@ except Exception:
     CARPENTRY_BAG = 0x409F7963
     FLETCH_BAG = 0x409F795C
     SMITH_BAG = 0x40961EE5
+    TONGS_GRAPHIC = 0x0FBB
     SKILLET_GRAPHIC = 0x097F
     SKILLET_BAG = 0x40B633EF
 
-# Blacksmithing tool is TONGS (per user, 2026-12-14). Tongs are
-# crafted via tinkering (tongsGumpButton 86) and stored in the
-# smith hammer bag. Graphic IDs tried in order (tongs first):
-BLACKSMITH_TOOL_GRAPHICS = [0x0DF1, 0x13E7, 0x0E84]  # tongs, blacksmithing hammer, smith's hammer
+# Blacksmithing tool is TONGS (Data_Items.tongsItemID 0x0FBB,
+# crafted via tinkering, stored in the smith hammer bag) - same
+# tool Role_Blacksmith uses to open the 0x38920ABD crafting gump.
+# Hammer graphics kept only as last-resort fallbacks:
+BLACKSMITH_TOOL_GRAPHICS = [TONGS_GRAPHIC, 0x13E7, 0x0E84]
 
 # Item buttons that CRAFT something - never click these.
 ITEM_BUTTONS = {0, 22, 23, 37, 44, 86, 114, 128, 142, 156}
