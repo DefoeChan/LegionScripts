@@ -1,0 +1,31 @@
+Cooking gump mapping report - DRAFT (root view resolved; submenu views pending)
+================================================================================
+Source: cooking_gump_dump.txt (Dump_Cooking_Gump.py run 2026-12-14 01:40)
+Gump: 0x38920ABD (Data_Items.craftingGumpID), title "COOKING MENU"
+Tool: Skillet 0x097F (gump opens only with skillet + food carried)
+Labels resolved against C:\Games\The Crossroads\UO\Cliloc.enu (all 12 found).
+
+ROOT VIEW (page 0)
+------------------
+Panel headers: CATEGORIES (1044010) | SELECTIONS (1044011) | NOTICES (1044012)
+
+Button layout (x, y, cliloc label):
+  15,  60   btn 28  = LAST TEN        (1044014) - dynamic, recently cooked items
+  15,  80   btn 1   = Ingredients     (1044495)
+  15, 100   btn 8   = Preparations    (1044496)
+  15, 120   btn 15  = Baking          (1044497)
+  15, 140   btn 22  = Barbecue        (1044498)  <- category here (was wrongly
+                                            excluded in dump v1; NOT rib-select)
+  15, 160   btn 29  = Enchanted       (1073108)
+  15, 180   btn 36  = Chocolatiering  (1080001)
+  15, 402   btn 0   = EXIT            (1011441)
+  270,402   btn 21  = MAKE LAST       (1044013) - crafts last item; NEVER blind-click
+
+Category rail: buttons at x=15, y step 20, starting y=60.
+Categories: 28 (LAST TEN), 1, 8, 15, 22, 29, 36  (7 total)
+
+PENDING
+-------
+Submenu (SELECTIONS) item buttons for each of the 6 real categories - requires
+re-run of the fixed Dump_Cooking_Gump.py (e2ef28a) which now probes all 7
+left-column buttons. Data_Cooking.py will be written once that dump lands.
