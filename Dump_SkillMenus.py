@@ -4,7 +4,7 @@
 # Dumps the Crossroads crafting gump layouts for FOUR skills in
 # one run, so their item / category button IDs can be extracted
 # for automation:
-#   - BLACKSMITHING (use a Blacksmithing Hammer / smith's hammer)
+#   - BLACKSMITHING (use Tongs - crafted item, kept in smithHammerBag)
 #   - CARPENTRY     (use a Draw Knife - Data_Items.drawKnifeItemID)
 #   - FLETCHING     (use a Fletcher's Tool - Data_Items.fletchingToolItemID)
 #   - COOKING       (use a Skillet - Data_Items.SKILLET_ID 0x097F)
@@ -58,8 +58,10 @@ except Exception:
     SKILLET_GRAPHIC = 0x097F
     SKILLET_BAG = 0x40B633EF
 
-# Standard UO graphics for blacksmithing tools (not in Data_Items):
-BLACKSMITH_HAMMER_GRAPHICS = [0x13E7, 0x0DF1]   # blacksmithing hammer, smith's hammer
+# Blacksmithing tool is TONGS (per user, 2026-12-14). Tongs are
+# crafted via tinkering (tongsGumpButton 86) and stored in the
+# smith hammer bag. Graphic IDs tried in order (tongs first):
+BLACKSMITH_TOOL_GRAPHICS = [0x0DF1, 0x13E7, 0x0E84]  # tongs, blacksmithing hammer, smith's hammer
 
 # Item buttons that CRAFT something - never click these.
 ITEM_BUTTONS = {0, 22, 23, 37, 44, 86, 114, 128, 142, 156}
@@ -230,8 +232,8 @@ def main():
         f.write("gump id: " + hex(CRAFT_GUMP) + " (shared by all Crossroads crafting menus)\n")
         f.write("excluded item buttons (never clicked): " + ", ".join(str(b) for b in sorted(ITEM_BUTTONS)) + "\n")
 
-    # 1) Blacksmithing - hammer graphics, search backpack + smith hammer bag
-    smith_tool = find_tool(BLACKSMITH_HAMMER_GRAPHICS, [SMITH_BAG])
+    # 1) Blacksmithing - tongs, search backpack + smith hammer bag
+    smith_tool = find_tool(BLACKSMITH_TOOL_GRAPHICS, [SMITH_BAG])
     dump_skill("blacksmithing", smith_tool,
                lambda: use_and_wait(smith_tool) if smith_tool else manual_fallback("blacksmithing", None))
 
