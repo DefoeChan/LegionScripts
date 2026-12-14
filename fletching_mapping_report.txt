@@ -1,0 +1,65 @@
+FLETCHING GUMP MAPPING REPORT
+Source: fletching_gump_dump.txt (Dump_Fletching_Gump.py, 2026-12-14 01:27)
+Labels resolved against C:\Games\The Crossroads\UO\Cliloc.enu (60,442 entries)
+Gump: 0x38920ABD  |  Tool: Fletcher's Tool 0x1022
+Gump title: BOWCRAFT AND FLETCHING MENU
+
+ROOT BUTTONS (page 0, constant):
+     0 = EXIT
+     7 = WOOD (n)
+    21 = MAKE LAST
+    28 = LAST TEN
+    42 = REPAIR ITEM
+    49 = MARK ITEM
+    63 = ENHANCE ITEM
+
+CATEGORIES:
+    28 = LAST TEN (dynamic - recently crafted items, not dumped)
+     1 = Materials
+     8 = Ammunition
+    15 = Weapons
+
+NOTE: category 22 is NOT a category - the dump aborted there
+because the gump closed. Only 28/1/8/15 exist on the left column.
+
+ITEM LAYOUT: item buttons step by 7 from 2 within each category;
+the MARK ITEM button for an item is item_btn + 1. Max 10 rows per
+page; NEXT/PREV PAGE are button-0 with a page argument.
+
+=== Category 1: Materials (2 items) ===
+  btn    2  mark    3  kindling
+  btn    9  mark   10  shaft
+
+=== Category 8: Ammunition (3 items) ===
+  btn    2  mark    3  arrow
+  btn    9  mark   10  crossbow bolt
+  btn   16  mark   17  fukiya dart
+
+=== Category 15: Weapons (21 items) ===
+  btn    2  mark    3  bow
+  btn    9  mark   10  crossbow
+  btn   16  mark   17  heavy crossbow
+  btn   23  mark   24  composite bow
+  btn   30  mark   31  repeating crossbow
+  btn   37  mark   38  yumi
+  btn   44  mark   45  elven composite longbow
+  btn   51  mark   52  magical shortbow
+  btn   58  mark   59  Blight Gripped Longbow
+  btn   65  mark   66  Faerie Fire
+  btn   72  mark   73  Silvani's Feywood Bow
+  btn   79  mark   80  Mischief Maker
+  btn   86  mark   87  The Night Reaper
+  btn   93  mark   94  barbed longbow
+  btn  100  mark  101  slayer longbow
+  btn  107  mark  108  frozen longbow
+  btn  114  mark  115  longbow of might
+  btn  121  mark  122  ranger's shortbow
+  btn  128  mark  129  lightweight shortbow
+  btn  135  mark  136  mystical shortbow
+  btn  142  mark  143  assassin's shortbow
+
+TOTAL: 26 items across 3 categories
+
+VALIDATION: every resolved name appears in the dump's
+GetGumpContents stream in the mapped button order (Weapons
+checked across all 3 pages; Materials and Ammunition exact).
