@@ -106,17 +106,42 @@ def get_backpack_serial():
     return None
 
 
+def backpack_children(bp):
+    """Serials of items directly inside the backpack (the bags it carries)."""
+    out = set()
+    try:
+        for it in (API.ItemsInContainer(bp) or []):
+            s = getattr(it, "Serial", None)
+            if s is None:
+                s = getattr(it, "serial", None)
+            if s:
+                out.add(int(s))
+    except Exception as e:
+        log("ItemsInContainer failed: " + str(e))
+    return out
+
+
 def find_tool(graphics, bags):
-    """Find the first matching tool graphic in backpack / dedicated bags / anywhere."""
-    cid = get_backpack_serial()
-    containers = [("backpack", cid)] if cid else []
+    """Find the tool graphic ONLY where it can actually be used: the
+    backpack, or a dedicated bag that is itself carried in the backpack.
+    NO global search - an item in a house container / on the ground makes
+    UseObject fail with 'That must be in your pack for you to use it.'"""
+    bp = get_backpack_serial()
+    containers = [("backpack", bp)] if bp else []
+    children = backpack_children(bp) if bp else set()
     for bag in bags:
-        if bag:
-            containers.append((hex(bag), bag))
+        if not bag:
+            continue
+        if children and int(bag) not in children:
+            log(hex(bag) + " is NOT carried in the backpack - skipping its contents")
+            continue
+        containers.append((hex(bag), bag))
+    if not containers:
+        log("no backpack serial available - cannot search")
     for graphic in graphics:
-        for label, cid2 in containers:
+        for label, cid in containers:
             try:
-                items = API.FindTypeAll(graphic, cid2) or []
+                items = API.FindTypeAll(graphic, cid) or []
             except Exception as e:
                 log("FindTypeAll " + hex(graphic) + " in " + label + " failed: " + str(e))
                 items = []
@@ -126,17 +151,7 @@ def find_tool(graphics, bags):
                     return API.Serial(items[0])
                 except Exception:
                     return items[0]
-        try:
-            items = API.FindTypeAll(graphic) or []
-        except Exception as e:
-            log("global FindTypeAll " + hex(graphic) + " failed: " + str(e))
-            items = []
-        if items:
-            log(hex(graphic) + " found via global search")
-            try:
-                return API.Serial(items[0])
-            except Exception:
-                return items[0]
+    log("none of " + ", ".join(hex(g) for g in graphics) + " found in backpack/carried bags")
     return None
 
 
@@ -204,7 +219,7 @@ def use_and_wait(ser, timeout=5.0):
 def manual_fallback(skill_name, tool_ser):
     """Last resort: ask the user to open the menu manually."""
     API.SysMsg("[Dump] " + skill_name + ": gump did not open - double-click your "
-               + skill_name + " tool NOW (20s)", 33)
+               + skill_name + " tool IN YOUR BACKPACK NOW (20s)", 33)
     log(skill_name + ": waiting up to 20s for manual gump open...")
     before = set(get_all_gump_ids())
     if wait_for_new_gump(before, 20.0):
@@ -221,7 +236,7 @@ def dump_skill(name, tool_ser, reopen):
     log("=" * 50)
     log("SKILL: " + name.upper())
     if tool_ser is None:
-        log(name + ": no tool found - please open the menu manually")
+        log(name + ": tool not found in backpack - please open the menu manually")
         if not manual_fallback(name, None):
             return
     else:
