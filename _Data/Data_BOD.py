@@ -27,6 +27,14 @@ BLACKSMITH_BOD_ITEMS = {
     "platemail legs":     {"itemID": 0x1411, "catBtn": 15,  "itemBtn": 23, "res": "ingot", "cost": 20},
     "platemail tunic":    {"itemID": 0x1415, "catBtn": 15,  "itemBtn": 30, "res": "ingot", "cost": 25},
     "female plate":       {"itemID": 0x1C04, "catBtn": 15,  "itemBtn": 37, "res": "ingot", "cost": 20},
+    "platemail (tunic)":    {"itemID": 0x1415, "catBtn": 15, "itemBtn": 30, "res": "ingot", "cost": 25},  # alias - deed/gump wording
+    "platemail (female)":   {"itemID": 0x1C04, "catBtn": 15, "itemBtn": 37, "res": "ingot", "cost": 20},  # alias - deed/gump wording
+    "dragon barding deed":  {"itemID": 0,      "catBtn": 15, "itemBtn": 44, "res": "ingot", "cost": 25},  # TODO itemID unknown (diff-craft), cost est.
+    "platemail mempo":      {"itemID": 0,      "catBtn": 15, "itemBtn": 51, "res": "ingot", "cost": 15},  # TODO itemID unknown (diff-craft), cost est.
+    "platemail do":         {"itemID": 0,      "catBtn": 15, "itemBtn": 58, "res": "ingot", "cost": 18},  # TODO itemID unknown (diff-craft), cost est.
+    "platemail hiro sode":  {"itemID": 0,      "catBtn": 15, "itemBtn": 65, "res": "ingot", "cost": 14},  # TODO itemID unknown (diff-craft), cost est.
+    "platemail suneate":    {"itemID": 0,      "catBtn": 15, "itemBtn": 72, "res": "ingot", "cost": 12},  # TODO itemID unknown (diff-craft), cost est.
+    "platemail haidate":    {"itemID": 0,      "catBtn": 15, "itemBtn": 79, "res": "ingot", "cost": 12},  # TODO itemID unknown (diff-craft), cost est.
 
     # --- Helmets (btn 22) ---
     "bascinet":           {"itemID": 0x140C, "catBtn": 22,  "itemBtn": 2,  "res": "ingot", "cost": 15},
@@ -92,28 +100,30 @@ BLACKSMITH_BOD_ITEMS = {
     "spellblade of defense":  {"itemID": 0x26F4, "catBtn": 36, "itemBtn": 226, "res": "ingot", "cost": 12},
     "true assassin spike":    {"itemID": 0x26F5, "catBtn": 36, "itemBtn": 233, "res": "ingot", "cost": 10},
     "charged assassin spike": {"itemID": 0x26F5, "catBtn": 36, "itemBtn": 240, "res": "ingot", "cost": 10},
-    "wounding assassin spike":{"itemID": 0x26F5, "catBtn": 36, "itemBtn": 247, "res": "ingot", "cost": 10},
-    "true leafblade":         {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 254, "res": "ingot", "cost": 10},
-    "luckblade":              {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 261, "res": "ingot", "cost": 10},
-    "magekiller leafblade":   {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 268, "res": "ingot", "cost": 10},
-    "leafblade of ease":      {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 275, "res": "ingot", "cost": 10},
-    "knight's war cleaver":   {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 282, "res": "ingot", "cost": 15},
-    "butcher's war cleaver":  {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 289, "res": "ingot", "cost": 15},
-    "serrated's war cleaver": {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 296, "res": "ingot", "cost": 15},
-    "true war cleaver":       {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 303, "res": "ingot", "cost": 15},
-    "adventurer's machete":   {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 310, "res": "ingot", "cost": 8},
-    "orcish machete":         {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 317, "res": "ingot", "cost": 8},
-    "machete of defense":     {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 324, "res": "ingot", "cost": 8},
-    "diseased machete":       {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 331, "res": "ingot", "cost": 8},
-    "runesabre":              {"itemID": 0x26FC, "catBtn": 36, "itemBtn": 338, "res": "ingot", "cost": 12},
-    "mage's rune blade":      {"itemID": 0x26F7, "catBtn": 36, "itemBtn": 345, "res": "ingot", "cost": 12},
-    "rune blade of knowledge":{"itemID": 0x26F7, "catBtn": 36, "itemBtn": 352, "res": "ingot", "cost": 12},
-    "corrupted rune blade":   {"itemID": 0x26F7, "catBtn": 36, "itemBtn": 359, "res": "ingot", "cost": 12},
-    "true radiant scimitar":  {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 366, "res": "ingot", "cost": 15},
-    "darkglow scimitar":      {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 373, "res": "ingot", "cost": 15},
-    "icy scimitar":           {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 380, "res": "ingot", "cost": 15},
-    "twinkling scimitar":     {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 387, "res": "ingot", "cost": 15},
-    "bone machete":           {"itemID": 0x26FD, "catBtn": 36, "itemBtn": 394, "res": "ingot", "cost": 8},
+    "magekiller assassin spike":{"itemID": 0x26F5, "catBtn": 36, "itemBtn": 247, "res": "ingot", "cost": 10},  # dump-verified
+    "wounding assassin spike":{"itemID": 0x26F5, "catBtn": 36, "itemBtn": 254, "res": "ingot", "cost": 10},
+    "true leafblade":         {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 261, "res": "ingot", "cost": 10},
+    "luckblade":              {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 268, "res": "ingot", "cost": 10},
+    "magekiller leafblade":   {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 275, "res": "ingot", "cost": 10},
+    "leafblade of ease":      {"itemID": 0x26F6, "catBtn": 36, "itemBtn": 282, "res": "ingot", "cost": 10},
+    "knight's war cleaver":   {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 289, "res": "ingot", "cost": 15},
+    "butcher's war cleaver":  {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 296, "res": "ingot", "cost": 15},
+    "serrated's war cleaver": {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 303, "res": "ingot", "cost": 15},
+    "serrated war cleaver": {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 303, "res": "ingot", "cost": 15},  # alias - no apostrophe
+    "true war cleaver":       {"itemID": 0x26F3, "catBtn": 36, "itemBtn": 310, "res": "ingot", "cost": 15},
+    "adventurer's machete":   {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 317, "res": "ingot", "cost": 8},
+    "orcish machete":         {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 324, "res": "ingot", "cost": 8},
+    "machete of defense":     {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 331, "res": "ingot", "cost": 8},
+    "diseased machete":       {"itemID": 0x26F8, "catBtn": 36, "itemBtn": 338, "res": "ingot", "cost": 8},
+    "runesabre":              {"itemID": 0x26FC, "catBtn": 36, "itemBtn": 345, "res": "ingot", "cost": 12},
+    "mage's rune blade":      {"itemID": 0x26F7, "catBtn": 36, "itemBtn": 352, "res": "ingot", "cost": 12},
+    "rune blade of knowledge":{"itemID": 0x26F7, "catBtn": 36, "itemBtn": 359, "res": "ingot", "cost": 12},
+    "corrupted rune blade":   {"itemID": 0x26F7, "catBtn": 36, "itemBtn": 366, "res": "ingot", "cost": 12},
+    "true radiant scimitar":  {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 373, "res": "ingot", "cost": 15},
+    "darkglow scimitar":      {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 380, "res": "ingot", "cost": 15},
+    "icy scimitar":           {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 387, "res": "ingot", "cost": 15},
+    "twinkling scimitar":     {"itemID": 0x26F2, "catBtn": 36, "itemBtn": 394, "res": "ingot", "cost": 15},
+    "bone machete":           {"itemID": 0x26FD, "catBtn": 36, "itemBtn": 401, "res": "ingot", "cost": 8},
 
     # --- Axes (btn 43) ---
     "axe":                {"itemID": 0x0F49, "catBtn": 43, "itemBtn": 2,  "res": "ingot", "cost": 14},
@@ -123,6 +133,11 @@ BLACKSMITH_BOD_ITEMS = {
     "large battle axe":   {"itemID": 0x13FB, "catBtn": 43, "itemBtn": 30, "res": "ingot", "cost": 12},
     "two handed axe":     {"itemID": 0x1443, "catBtn": 43, "itemBtn": 37, "res": "ingot", "cost": 16},
     "war axe":            {"itemID": 0x13B0, "catBtn": 43, "itemBtn": 44, "res": "ingot", "cost": 16},
+    "ornate axe":           {"itemID": 0,      "catBtn": 43, "itemBtn": 51, "res": "ingot", "cost": 18},  # TODO itemID unknown (diff-craft), cost est.
+    "guardian axe":         {"itemID": 0,      "catBtn": 43, "itemBtn": 58, "res": "ingot", "cost": 18},  # TODO itemID unknown (diff-craft), cost est.
+    "singing axe":          {"itemID": 0,      "catBtn": 43, "itemBtn": 65, "res": "ingot", "cost": 18},  # TODO itemID unknown (diff-craft), cost est.
+    "thundering axe":       {"itemID": 0,      "catBtn": 43, "itemBtn": 72, "res": "ingot", "cost": 18},  # TODO itemID unknown (diff-craft), cost est.
+    "heavy ornate axe":     {"itemID": 0,      "catBtn": 43, "itemBtn": 79, "res": "ingot", "cost": 18},  # TODO itemID unknown (diff-craft), cost est.
 
     # --- Polearms (btn 50) ---
     "bardiche":              {"itemID": 0x0F4D, "catBtn": 50, "itemBtn": 2, "res": "ingot", "cost": 18},
