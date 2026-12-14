@@ -1,31 +1,62 @@
-Cooking gump mapping report - DRAFT (root view resolved; submenu views pending)
-================================================================================
-Source: cooking_gump_dump.txt (Dump_Cooking_Gump.py run 2026-12-14 01:40)
-Gump: 0x38920ABD (Data_Items.craftingGumpID), title "COOKING MENU"
-Tool: Skillet 0x097F (gump opens only with skillet + food carried)
-Labels resolved against C:\Games\The Crossroads\UO\Cliloc.enu (all 12 found).
+Cooking gump mapping report - FINAL
+================================================================
+Source: cooking_gump_dump.txt (Dump_Cooking_Gump.py run 2026-12-14 01:44)
+Gump: 0x38920ABD, title "COOKING MENU" - opened with Skillet (0x097F);
+gump only opens while carrying skillet AND food.
+Labels resolved against C:\Games\The Crossroads\UO\Cliloc.enu
+(binary format: int32 id LE, then int16 length BE, text at offset +7).
+All 54 item labels resolved. Module: _Data/Data_Cooking.py (verified 54/54).
 
-ROOT VIEW (page 0)
-------------------
-Panel headers: CATEGORIES (1044010) | SELECTIONS (1044011) | NOTICES (1044012)
+ROOT (page 0)
+  Categories (x=15, y step 20 from 60):
+    28 LAST TEN (dynamic, empty in dump) | 1 Ingredients | 8 Preparations
+    15 Baking | 22 Barbecue | 29 Enchanted | 36 Chocolatiering
+  0 EXIT | 21 MAKE LAST (never blind-click) | 42 REPAIR | 49 MARK | 63 ENHANCE
+  NOTE: Training.py COOK_GUMP_SELECT_BTN=22 = Barbecue category id; inside
+  item views 22 is also the ribs-select slot in Barbecue - beware reuse.
 
-Button layout (x, y, cliloc label):
-  15,  60   btn 28  = LAST TEN        (1044014) - dynamic, recently cooked items
-  15,  80   btn 1   = Ingredients     (1044495)
-  15, 100   btn 8   = Preparations    (1044496)
-  15, 120   btn 15  = Baking          (1044497)
-  15, 140   btn 22  = Barbecue        (1044498)  <- category here (was wrongly
-                                            excluded in dump v1; NOT rib-select)
-  15, 160   btn 29  = Enchanted       (1073108)
-  15, 180   btn 36  = Chocolatiering  (1080001)
-  15, 402   btn 0   = EXIT            (1011441)
-  270,402   btn 21  = MAKE LAST       (1044013) - crafts last item; NEVER blind-click
+ITEM VIEWS - layout per page:
+  Item buttons x=220, y step 20 from 60, arg steps by 7 from 2.
+  MARK button x=480 same row (arg = item+1). NEXT/PREV PAGE = btn 0 w/ page arg.
+  Page 2 buttons = page 1 buttons + 70.
 
-Category rail: buttons at x=15, y step 20, starting y=60.
-Categories: 28 (LAST TEN), 1, 8, 15, 22, 29, 36  (7 total)
+Ingredients (1) - 7 items, 1 page:
+  2 sack of flour | 9 dough | 16 sweet dough | 23 cake mix | 30 cookie mix
+  37 cocoa butter | 44 cocoa liquor
 
-PENDING
--------
-Submenu (SELECTIONS) item buttons for each of the 6 real categories - requires
-re-run of the fixed Dump_Cooking_Gump.py (e2ef28a) which now probes all 7
-left-column buttons. Data_Cooking.py will be written once that dump lands.
+Preparations (8) - 16 items, 2 pages:
+  p1: 2 unbaked quiche | 9 unbaked meat pie | 16 uncooked sausage pizza
+      23 uncooked cheese pizza | 30 unbaked fruit pie | 37 unbaked peach cobbler
+      44 unbaked apple pie | 51 unbaked pumpkin pie | 58 Green Tea
+      65 wasabi clumps
+  p2: 72 sushi rolls | 79 sushi platter | 86 savage kin paint | 93 egg bomb
+      100 parrot wafer | 107 wood pulp
+
+Baking (15) - 18 items, 2 pages:
+  p1: 2 bread loaf | 9 pan of cookies | 16 cake | 23 muffins | 30 baked quiche
+      37 baked meat pie | 44 sausage pizza | 51 cheese pizza
+      58 baked fruit pie | 65 baked peach cobbler
+  p2: 72 baked apple pie | 79 baked pumpkin pie | 86 miso soup
+      93 white miso soup | 100 red miso soup | 107 awase miso soup
+      114 gingerbread cookie | 121 three tiered cake
+
+Barbecue (22) - 6 items, 1 page:
+  2 cooked bird | 9 chicken leg | 16 fish steak | 23 fried eggs
+  30 leg of lamb | 37 cut of ribs
+
+Enchanted (29) - 4 items, 1 page:
+  2 food decoration tool | 9 enchanted apple | 16 grapes of wrath | 23 fruit bowl
+
+Chocolatiering (36) - 3 items, 1 page:
+  2 dark chocolate | 9 milk chocolate | 16 white chocolate
+
+LAST TEN (28): dynamic recents - nothing static to map.
+
+Data module API (_Data/Data_Cooking.py):
+  COOKING_ROOT_BUTTONS, COOKING_CATEGORIES (btn -> name)
+  COOKING_ITEMS (category name -> {button: item})
+  COOKING_PAGES (category -> page count)
+  COOKING_BY_NAME (lowercase name -> {category, button})
+  COOKING_LABEL_CLILOC (category -> {button: cliloc id})
+Layout constants (from dump): item btns x=220 step 7 from 2; MARK btn x=480;
+NEXT/PREV PAGE = btn 0 with page arg; page-2 btns = page-1 btns + 70.
