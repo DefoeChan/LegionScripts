@@ -1523,14 +1523,17 @@ def EnsurePetGuarding():
 
 def get_pet_food_ids(role_name):
     """
-    Ordered list of food graphics to try for a given role's pet.
+    Ordered list of food graphics to try for a given role's pet (first hit in the Fridge wins).
+    Cooked Cut of Ribs (0x09F2) takes priority over raw meat: cook the ribs, offload the
+    result to the Fridge, and the pet eats the good stuff first. Raw ribs are the fallback,
+    apples the last resort for roles that accept them.
     Knight / Miner / Lumberjack (Lesser Hiryu) and Wraith Tamer (Greater Dragon) eat meat.
-    Archer Tamer (Cu Sidhe or Greater Dragon) takes one of both -> try meat, then apple.
+    Archer Tamer (Cu Sidhe or Greater Dragon) takes one of both -> cooked ribs, raw meat, apple.
     """
     name = str(role_name or "").lower()
     if "archer" in name:
-        return [MEAT_ID, APPLE_ID]
-    return [MEAT_ID]
+        return [COOKED_RIBS_ID, MEAT_ID, APPLE_ID]
+    return [COOKED_RIBS_ID, MEAT_ID]
 
 def OffloadFoodToFridge(bp=None):
     """Move ALL meat (0x09F1) and apples (0x09D0) from the backpack into FRIDGE_BAG.
@@ -1598,7 +1601,7 @@ def FeedPetIfNeeded(role, probe_interval=20.0, at_home=False):
         items = [it for it in (api.FindTypeAll(gid, FRIDGE_BAG) or []) if (getattr(it, "Amount", 1) or 1) > 0]
         if items:
             food_serial = items[0].Serial
-            food_label = "meat" if gid == MEAT_ID else "apple"
+            food_label = "cooked ribs" if gid == COOKED_RIBS_ID else ("meat" if gid == MEAT_ID else "apple")
             break
     if food_serial is None:
         # Fridge has none of this pet's food - retry sooner, don't burn the 2h timer.
