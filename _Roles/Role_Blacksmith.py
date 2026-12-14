@@ -196,7 +196,7 @@ class Role_Blacksmith(RoleBase):
             ln_low = ln.lower()
             if any(ln_low.startswith(pref) for pref in ignore_prefixes):
                 continue
-            m = re.match(r'^([a-z0-9\'\-\s]+?):\s*(\d+)$', ln_low)
+            m = re.match(r'^([a-z0-9\'()\-\s]+?):\s*(\d+)$', ln_low)
             if m:
                 item_name = m.group(1).strip()
                 cur_count = int(m.group(2))
@@ -488,7 +488,7 @@ class Role_Blacksmith(RoleBase):
                 break
 
             # First check if a matching valid item is already sitting loose in the backpack
-            existing_items = API.FindTypeAll(item_graphic, bp) if hasattr(API, "FindTypeAll") else []
+            existing_items = (API.FindTypeAll(item_graphic, bp) if hasattr(API, "FindTypeAll") else []) if item_graphic else []  # graphic 0: can't verify identity of loose items
             combined_loose = False
             for loose in (existing_items or []):
                 if Utils.GetItemHue(loose) == expected_hue:
@@ -527,9 +527,13 @@ class Role_Blacksmith(RoleBase):
                 material_selected = True
 
             # Record existing item serials in backpack before crafting
-            before_serials = {
-                it.Serial for it in (API.FindTypeAll(item_graphic, bp) or [])
-            } if hasattr(API, "FindTypeAll") else set()
+            # itemID 0 = graphic unknown (dump pending): diff all top-level bp items
+            if item_graphic and hasattr(API, "FindTypeAll"):
+                before_serials = {it.Serial for it in (API.FindTypeAll(item_graphic, bp) or [])}
+            elif not item_graphic:
+                before_serials = {it.Serial for it in (API.ItemsInContainer(bp) or [])}
+            else:
+                before_serials = set()
 
             # Switch to the correct category, then craft
             if API.HasGump(craftingGumpID):
@@ -540,7 +544,12 @@ class Role_Blacksmith(RoleBase):
                 API.Pause(1.8)
 
             # Locate the newly crafted item in backpack
-            after_items = API.FindTypeAll(item_graphic, bp) if hasattr(API, "FindTypeAll") else []
+            if item_graphic and hasattr(API, "FindTypeAll"):
+                after_items = API.FindTypeAll(item_graphic, bp) or []
+            elif not item_graphic:
+                after_items = API.ItemsInContainer(bp) or []
+            else:
+                after_items = []
             new_items = [it for it in (after_items or []) if it.Serial not in before_serials]
             if not new_items:
                 mismatch_streak += 1
