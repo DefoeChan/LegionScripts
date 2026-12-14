@@ -7,7 +7,7 @@
 #   - BLACKSMITHING (use a Blacksmithing Hammer / smith's hammer)
 #   - CARPENTRY     (use a Draw Knife - Data_Items.drawKnifeItemID)
 #   - FLETCHING     (use a Fletcher's Tool - Data_Items.fletchingToolItemID)
-#   - COOKING       (use the hearth - Training.COOK_FIRE_SERIAL)
+#   - COOKING       (use a Skillet - Data_Items.SKILLET_ID 0x097F)
 #
 # Same trick as Dump_Tailoring_Gump.py / Dump_Tinkering_Gump.py:
 # every crafting menu on Crossroads reuses gump 0x38920ABD
@@ -27,7 +27,8 @@
 #
 # Usage: run once on the BLACKSMITH character (hammer + draw
 # knife + fletching tool in backpack or their dedicated bags),
-# standing near the house hearth for the cooking pass.
+# standing near the house hearth (the skillet pass wants raw
+# ingredients nearby, though the dump only clicks categories).
 # Output: skill_menus_gump_dump.txt next to this script.
 # ============================================================
 
@@ -44,6 +45,8 @@ try:
         carpentryToolBagSerial as CARPENTRY_BAG,
         fletchingToolBagSerial as FLETCH_BAG,
         smithHammerBagSerial as SMITH_BAG,
+        SKILLET_ID as SKILLET_GRAPHIC,
+        SKILLET_BAG,
     )
 except Exception:
     CRAFT_GUMP = 0x38920ABD
@@ -52,11 +55,8 @@ except Exception:
     CARPENTRY_BAG = 0x409F7963
     FLETCH_BAG = 0x409F795C
     SMITH_BAG = 0x40961EE5
-
-try:
-    from Training import COOK_FIRE_SERIAL as HEARTH_SERIAL
-except Exception:
-    HEARTH_SERIAL = 0x40B586E2
+    SKILLET_GRAPHIC = 0x097F
+    SKILLET_BAG = 0x40B633EF
 
 # Standard UO graphics for blacksmithing tools (not in Data_Items):
 BLACKSMITH_HAMMER_GRAPHICS = [0x13E7, 0x0DF1]   # blacksmithing hammer, smith's hammer
@@ -245,9 +245,10 @@ def main():
     dump_skill("fletching", fletch_tool,
                lambda: use_and_wait(fletch_tool) if fletch_tool else manual_fallback("fletching", None))
 
-    # 4) Cooking - the hearth (Training.COOK_FIRE_SERIAL)
-    dump_skill("cooking", HEARTH_SERIAL,
-               lambda: use_and_wait(HEARTH_SERIAL))
+    # 4) Cooking - the skillet (0x097F, kept in backpack + skillet bag)
+    cook_tool = find_tool([SKILLET_GRAPHIC], [SKILLET_BAG])
+    dump_skill("cooking", cook_tool,
+               lambda: use_and_wait(cook_tool) if cook_tool else manual_fallback("cooking", None))
 
     log("dump complete - " + str(_done) + " category views written")
     API.SysMsg("Skill menu dump complete -> skill_menus_gump_dump.txt", 62)
