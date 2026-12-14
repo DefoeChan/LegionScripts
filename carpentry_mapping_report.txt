@@ -1,0 +1,192 @@
+CARPENTRY GUMP MAPPING (from carpentry_gump_dump.txt + Cliloc.enu)
+Gump: 0x38920ABD (craftingGumpID) | Category buttons: 1,8,15,...,64 | Item buttons: step 7 from 2 per category
+21 = MAKE LAST (crafts!), 28 = MARK ITEM area - do not click
+
+=== CATEGORY 1 (Furniture (Other)) ===
+  btn   2: barrel staves
+  btn   9: barrel lid
+  btn  16: short music stand (left)
+  btn  23: short music stand (right)
+  btn  30: tall music stand (left)
+  btn  37: tall music stand (right)
+  btn  44: easel (south)
+  btn  51: easel (east)
+  btn  58: easel (north)
+  btn  65: red hanging lantern
+  btn  72: white hanging lantern
+  btn  79: shoji screen
+  btn  86: bamboo screen
+  btn  93: fishing pole
+  btn 100: wooden container engraving tool
+  btn 107: runed switch
+  btn 114: arcanist statue (south)
+  btn 121: arcanist statue (east)
+  btn 128: warrior statue (south)
+  btn 135: warrior statue (east)
+  btn 142: squirrel statue (south)
+  btn 149: squirrel statue (east)
+  btn 156: giant replica acorn
+  btn 163: mounted Dread Horn
+  btn 170: Acid Proof Rope
+  btn 177: Dark Wooden Sign Hanger
+  btn 184: Light Wooden Sign Hanger
+
+=== CATEGORY 8 (Chairs & Tables) ===
+  btn   2: foot stool
+  btn   9: stool
+  btn  16: straw chair
+  btn  23: wooden chair
+  btn  30: vesper-style chair
+  btn  37: trinsic-style chair
+  btn  44: wooden bench
+  btn  51: wooden throne
+  btn  58: magincia-style throne
+  btn  65: small table
+  btn  72: writing table
+  btn  79: large table
+  btn  86: yew-wood table
+  btn  93: elegant low table
+  btn 100: plain low table
+  btn 107: ornate table (south)
+  btn 114: ornate table (east)
+  btn 121: hardwood table (south)
+  btn 128: hardwood table (east)
+  btn 135: elven podium
+  btn 142: ornate elven chair
+  btn 149: cozy elven chair
+  btn 156: reading chair
+
+=== CATEGORY 15 (Containers) ===
+  btn   2: wooden box
+  btn   9: small crate
+  btn  16: medium crate
+  btn  23: large crate
+  btn  30: wooden chest
+  btn  37: wooden shelf
+  btn  44: armoire (red)
+  btn  51: None
+  btn  58: plain wooden chest
+  btn  65: ornate wooden chest
+  btn  72: gilded wooden chest
+  btn  79: wooden footlocker
+  btn  86: finished wooden chest
+  btn  93: tall cabinet
+  btn 100: short cabinet
+  btn 107: red armoire
+  btn 114: elegant armoire
+  btn 121: maple armoire
+  btn 128: cherry armoire
+  btn 135: keg
+  btn 142: arcane bookshelf (south)
+  btn 149: arcane bookshelf (east)
+  btn 156: ornate elven chest (south)
+  btn 163: ornate elven chest (east)
+  btn 170: elven wash basin (south)
+  btn 177: elven wash basin (east)
+  btn 184: elven dresser (south)
+  btn 191: elven dresser (east)
+  btn 198: elven armoire (fancy)
+  btn 205: elven armoire (simple)
+  btn 212: rarewood chest
+  btn 219: decorative box
+  btn 226: academic bookcase
+
+=== CATEGORY 22 (Staves/Weapons) ===
+  btn   2: shepherd's crook
+  btn   9: quarter staff
+  btn  16: gnarled staff
+  btn  23: bokuto
+  btn  30: fukiya
+  btn  37: tetsubo
+  btn  44: wild staff
+  btn  51: Phantom Staff
+  btn  58: arcanist's wild staff
+  btn  65: ancient wild staff
+  btn  72: thorned wild staff
+  btn  79: None
+  btn  86: club
+  btn  93: black staff
+
+=== CATEGORY 29 (Armor & Shields) ===
+  btn   2: wooden shield
+  btn   9: woodland chest
+  btn  16: woodland arms
+  btn  23: woodland gauntlets
+  btn  30: woodland leggings
+  btn  37: woodland gorget
+  btn  44: raven helm
+  btn  51: vulture helm
+  btn  58: winged helm
+  btn  65: Ironwood Crown
+  btn  72: Bramble Coat
+  btn  79: Darkwood Crown
+  btn  86: Darkwood Chest
+  btn  93: Darkwood Gorget
+  btn 100: Darkwood Leggings
+  btn 107: Darkwood Pauldrons
+  btn 114: Darkwood Gauntlets
+
+=== CATEGORY 36 (Instruments) ===
+  btn   2: lap harp
+  btn   9: standing harp
+  btn  16: drum
+  btn  23: lute
+  btn  30: tambourine
+  btn  37: tambourine (tassel)
+  btn  44: bamboo flute
+
+=== CATEGORY 43 (Misc Add-Ons) ===
+  btn   2: bulletin board
+  btn   9: bulletin board
+  btn  16: parrot perch
+  btn  23: arcane circle
+  btn  30: tall elven bed (south)
+  btn  37: tall elven bed (east)
+  btn  44: elven bed (south)
+  btn  51: elven bed (east)
+  btn  58: elven loveseat (south)
+  btn  65: elven loveseat (east)
+  btn  72: alchemist table (south)
+  btn  79: alchemist table (east)
+  btn  86: small bed (south)
+  btn  93: small bed (east)
+  btn 100: large bed (south)
+  btn 107: large bed (east)
+  btn 114: dartboard (south)
+  btn 121: dartboard (east)
+  btn 128: ballot box
+  btn 135: pentagram
+  btn 142: abbatoir
+
+=== CATEGORY 50 (Tailoring/Cooking Tools) ===
+  btn   2: dressform (front)
+  btn   9: dressform (side)
+  btn  16: elven spinning wheel (east)
+  btn  23: elven spinning wheel (south)
+  btn  30: elven oven (south)
+  btn  37: elven oven (east)
+  btn  44: spinning wheel (east)
+  btn  51: spinning wheel (south)
+  btn  58: loom (east)
+  btn  65: loom (south)
+  btn  72: stone oven (east)
+  btn  79: stone oven (south)
+  btn  86: flour mill (east)
+  btn  93: flour mill (south)
+  btn 100: water trough (east)
+  btn 107: water trough (south)
+
+=== CATEGORY 57 (Smithing Structures) ===
+  btn   2: elven forge
+  btn   9: small forge
+  btn  16: large forge (east)
+  btn  23: large forge (south)
+  btn  30: anvil (east)
+  btn  37: anvil (south)
+
+=== CATEGORY 64 (Training) ===
+  btn   2: training dummy (east)
+  btn   9: training dummy (south)
+  btn  16: pickpocket dip (east)
+  btn  23: pickpocket dip (south)
+
