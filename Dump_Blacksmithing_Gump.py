@@ -42,8 +42,12 @@ except Exception:
     TONGS_GRAPHIC = 0x0FBB
     SMITH_BAG = 0x40961EE5
 
-# Item buttons that craft something - never click these.
-ITEM_BUTTONS = {0, 22, 23, 37, 44, 86, 114, 128, 142, 156}
+# Buttons that must NEVER be clicked on the BLACKSMITHING menu.
+# (The 2026-12-14 root dump shows 22 is the "Bashing" CATEGORY here,
+# unlike tailoring where 22 = sewing kit, so the tailoring exclusion
+# list does not apply. 21 = "MAKE LAST" actually crafts - exclude it;
+# 0 = EXIT.)
+ITEM_BUTTONS = {0, 21}
 
 # Category probes: every 7th button (same grid as the tailoring
 # / tinkering dumps), minus the known item buttons.
@@ -193,6 +197,7 @@ def manual_fallback():
 
 
 def main():
+    global _done
     with open(OUT_PATH, "w", encoding="utf-8", errors="replace") as f:
         f.write("Blacksmithing gump dump - " + time.strftime("%Y-%m-%d %H:%M:%S") + "\n")
         f.write("expected gump: " + hex(CRAFT_GUMP) + ", tool: tongs " + hex(TONGS_GRAPHIC) + "\n")
