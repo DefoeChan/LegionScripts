@@ -1,6 +1,10 @@
 import API
 import time
 
+from _Data.Data_BOD import TAILOR_BOD_ITEMS
+from _Data.Data_Items import sewingKitBagSerial, FRIDGE_BAG
+from _Data.Data_Materials import LEATHER_ITEMS
+
 # ==========================================
 # Configuration
 # ==========================================
@@ -297,6 +301,39 @@ REMOVE_TRAP_MAX_MISSING_CYCLES = 6
 STEALTH_LOOP_STEPS = 3            # Steps per side of the square walked while hidden
 STEALTH_REHIDE_PAUSE_SEC = 5.0    # Pause after breaking stealth before re-hiding
 
+# Stage: Tailoring (craft clothing at home from cut cloth with a Sewing Kit)
+SEWING_KIT_GRAPHIC = 0x0F9D
+SCISSORS_GRAPHICS = [0x0F9E, 0x0F9F]        # Scissors (cut bolts of cloth into cloth)
+TAILORING_SALVAGE_BAG = 0                   # Serial of a Salvage Bag: crafted clothing moved here is reclaimed into materials (0 = cut items with scissors instead)
+CRAFT_GUMP_ID = 0x38920ABD                 # Shared crafting gump opened by the Sewing Kit
+CUT_CLOTH_GRAPHICS = [0x1766, 0x1767, 0x1765, 0x1768]
+BOLT_OF_CLOTH_GRAPHICS = [0x0F95, 0x0F96, 0x0F97, 0x0F98, 0x0F99, 0x0F9A, 0x0F9B, 0x0F9C]
+TAILORING_CLOTH_MIN = 12                   # Keep at least this many cut cloth in the backpack
+TAILORING_RESOURCES_BAG = 0x40DB91B9      # Tailoring resource bag: bolts of cloth + leather are pulled from here into the backpack when low
+TAILORING_LEATHER_MIN = 10                 # Warn below this many leather units (studded tiers 99.6+ need leather)
+BACKPACK_PULL_FREE_WEIGHT = 6              # Stop pulling resources when fewer stones of free weight remain (bolt of cloth = 5 stones)
+TAILORING_PULL_MAX = 20                    # Hard cap: never move more than 20 resource items from the bag in one pull
+TAILORING_KIT_MIN = 1                      # Keep at least this many sewing kits in the backpack
+TAILORING_MAX_ZERO_GAIN_CRAFTS = 120       # Hard stop: this many crafts in a row with zero skill gain (oil cloth tier is slow by design)
+# Crossroads wiki tailoring tiers: (min_skill, max_skill, [wiki item names]).
+# Character starts at 20 Tailoring, so the 0-29 tier crafts the cheapest cloth
+# items (wiki suggests buying skill from an NPC tailor below 29, but we craft).
+# Items not yet in TAILOR_BOD_ITEMS need the one-time Dump_Tailoring_Gump.py run.
+TAILOR_WIKI_TIERS = [
+    (0.0,  29.0,  ["bandana", "skullcap", "body sash"]),
+    (29.0, 35.0,  ["short pants"]),          # 6 cloth
+    (35.0, 41.4,  ["fur cape"]),             # 13 cloth - pending gump data
+    (41.4, 50.0,  ["cloak"]),                # 14 cloth
+    (50.0, 54.0,  ["fur boots"]),            # 12 cloth - pending gump data
+    (54.0, 65.0,  ["robe"]),                 # 16 cloth
+    (65.0, 72.0,  ["kasa"]),                 # 10 cloth - pending gump data
+    (72.0, 78.0,  ["ninja tabi"]),           # 10 cloth - pending gump data
+    (78.0, 99.6,  ["oil cloth"]),            # 1 cloth - pending gump data
+    (99.6, 106.0, ["studded hiro sode"]),    # 8 leather - pending gump data
+    (106.0, 110.0, ["studded leggings"]),    # 12 leather
+    (110.0, 120.0, ["studded do"]),          # 14 leather - pending gump data
+]
+
 
 # ==========================================
 # Guildmate & Healing Helpers
@@ -344,7 +381,7 @@ def get_heal_spell(is_poisoned):
     if is_poisoned:
         return "Cure", 6
     magery_skill = API.GetSkill("Magery")
-    if magery_skill and magery_skill.Value >= 35.0:
+    if magery_skill and get_real_skill_value(magery_skill) >= 35.0:
         return "Greater Heal", 11
     return "Heal", 4
 
@@ -424,6 +461,16 @@ def check_and_heal_allies():
 # Skill Lock, Meditation & Backpack Helpers
 # ==========================================
 
+def get_real_skill_value(skill):
+    """Returns the real (base) skill value, excluding item bonuses (e.g. a +9 Spirit Speak ring).
+
+    TazUO's Skill class exposes Value = modified/displayed value (item bonuses included)
+    and Base = real trained value. Falls back to Value on older clients without Base.
+    """
+    base = getattr(skill, "Base", None)
+    return base if base is not None else skill.Value
+
+
 def should_train_skill(skill_name):
     """Returns True if the skill arrow is set to Up and real value is below skill cap."""
     skill = API.GetSkill(skill_name)
@@ -431,12 +478,12 @@ def should_train_skill(skill_name):
         return False
     lock_state = str(skill.Lock).lower()
     is_up = lock_state in ("up", "0")
-    return is_up and skill.Value < skill.Cap
+    return is_up and get_real_skill_value(skill) < skill.Cap
 
 
 def get_skill_value(skill_name):
     skill = API.GetSkill(skill_name)
-    return skill.Value if skill else 0.0
+    return get_real_skill_value(skill) if skill else 0.0
 
 
 def get_skill_cap(skill_name):
@@ -2165,6 +2212,638 @@ def train_stealth():
 # Main Entry Point
 # ==========================================
 
+# ==========================================
+# Stage: Tailoring Training (craft clothing at home)
+# ==========================================
+
+def count_cut_cloth(bp_serial):
+    """Total stacked amount of cut cloth in the backpack."""
+    return sum(count_type_in_container(g, bp_serial) for g in CUT_CLOTH_GRAPHICS)
+
+
+def count_tailoring_leather(bp_serial):
+    """Total stacked amount of leather (cut leather 0x1081 + leather 0x1067) in the backpack."""
+    return sum(count_type_in_container(g, bp_serial) for g in LEATHER_ITEMS)
+
+
+def backpack_free_weight():
+    """Stones of free weight on the character, or None if unavailable."""
+    try:
+        p = API.Player
+        if p.Weight is not None and p.WeightMax is not None:
+            return int(p.WeightMax) - int(p.Weight)
+    except Exception:
+        pass
+    return None
+
+
+def pull_tailoring_resources(bp_serial, graphics, needed):
+    """Moves up to `needed` units of the given graphics from the tailoring
+    resource bag (TAILORING_RESOURCES_BAG) into the backpack.
+
+    Guards against overfilling:
+    - hard cap of TAILORING_PULL_MAX (20) items per call,
+    - stacked items are moved partially (never drags a whole 60-stack when
+      only a few units are needed),
+    - stops when free weight drops below BACKPACK_PULL_FREE_WEIGHT,
+    - any failed move stops all further pulling (no retry spam).
+
+    Returns the number of units moved. Materials must sit in the backpack to
+    be used (scissors cutting, crafting gump consumption).
+    """
+    moved = 0
+    stop = False
+    for g in graphics:
+        while moved < needed and not stop and moved < TAILORING_PULL_MAX:
+            free = backpack_free_weight()
+            if free is not None and free < BACKPACK_PULL_FREE_WEIGHT:
+                API.SysMsg(f"[Tailoring] Backpack nearly full ({free} weight free) - "
+                           "not pulling more resources.", 68)
+                stop = True
+                break
+            item = find_item_in_container(g, TAILORING_RESOURCES_BAG)
+            serial = get_item_serial(item)
+            if not serial:
+                break
+            # Partial move: never take more than the remaining need from a stack
+            amt = min(needed - moved, get_item_amount(item))
+            move_item_stack(serial, bp_serial, amt if amt > 1 else 0)
+            if find_item_serial_by_graphics([g], bp_serial):
+                moved += amt
+            else:
+                stop = True  # move failed (weight limit / bag locked) - stop pulling entirely
+    return moved
+
+
+def cut_bolt_of_cloth(bp_serial):
+    """Cuts one bolt of cloth from the backpack into cloth with scissors.
+    Bolts are pulled from the tailoring resource bag when the backpack is dry.
+    Returns True on success."""
+    bolt = None
+    for g in BOLT_OF_CLOTH_GRAPHICS:
+        item = API.FindType(g, bp_serial)
+        if item:
+            bolt = item
+            break
+    if not bolt:
+        # No bolt in backpack - pull one from the resource bag
+        if pull_tailoring_resources(bp_serial, BOLT_OF_CLOTH_GRAPHICS, 1):
+            for g in BOLT_OF_CLOTH_GRAPHICS:
+                item = API.FindType(g, bp_serial)
+                if item:
+                    bolt = item
+                    break
+    if not bolt:
+        return False
+    scissors = find_item_serial_by_graphics(SCISSORS_GRAPHICS, bp_serial)
+    if not scissors:
+        API.SysMsg("Tailoring: no scissors in backpack to cut bolts of cloth.", 33)
+        return False
+    API.CancelTarget()
+    API.UseObject(scissors)
+    if API.WaitForTarget(timeout=2.0):
+        API.Target(get_item_serial(bolt))
+        API.Pause(0.8)
+        return True
+    return False
+
+
+def ensure_tailoring_cloth(bp_serial, min_units=TAILORING_CLOTH_MIN):
+    """Ensures at least min_units of cut cloth in the backpack.
+
+    Restock strategy: pull up to 20 bolts from the resource bag in ONE move
+    when the backpack has no bolts, then cut bolts (max 3 per call) into
+    cut cloth.
+    """
+    if count_cut_cloth(bp_serial) >= min_units:
+        return True
+    bolts_in_bp = sum(count_type_in_container(g, bp_serial) for g in BOLT_OF_CLOTH_GRAPHICS)
+    if bolts_in_bp == 0:
+        pulled = pull_tailoring_resources(bp_serial, BOLT_OF_CLOTH_GRAPHICS, TAILORING_PULL_MAX)
+        API.SysMsg(f"[Tailoring] Restocked {pulled} bolt(s) of cloth from the resource "
+                   f"bag (max {TAILORING_PULL_MAX} per pull).", 68)
+    for _ in range(3):  # max 3 bolts (~5 stones each, ~15 cut cloth each) per call
+        if not cut_bolt_of_cloth(bp_serial):
+            break
+        if count_cut_cloth(bp_serial) >= min_units:
+            return True
+    return count_cut_cloth(bp_serial) > 0
+
+
+def reclaim_crafted_item(bp_serial, item_graphic, before_serials, salvage_serial=0):
+    """Reclaims one newly crafted item (graphic not in before_serials).
+
+    Preference order:
+    1. If a Salvage Bag is configured and present, move the item into it - the bag
+       salvages items placed inside back into base materials (same flow as the
+       blacksmith tool/product bags).
+    2. Otherwise (or if the move fails - bag missing/out of range), cut the item
+       with scissors. It already sits at backpack level, so the cut cloth lands
+       in the backpack (wiki: items deeper inside bags would recycle into bandages).
+    Returns True when the item was reclaimed.
+    """
+    def _bp_item_serials():
+        if item_graphic:
+            return {it.Serial for it in (API.FindTypeAll(item_graphic, bp_serial) or [])}
+        # itemID unknown (0): diff ALL top-level backpack items instead
+        return {it.Serial for it in (API.ItemsInContainer(bp_serial) or [])}
+
+    target = None
+    for s in sorted(_bp_item_serials() - before_serials):
+        target = s
+        break
+    if target is None:
+        return False  # failed craft produced nothing to reclaim
+
+    if salvage_serial:
+        move_item_stack(target, salvage_serial)
+        API.Pause(0.6)
+        still_in_bp = target in _bp_item_serials()
+        if not still_in_bp:
+            return True  # item left the backpack for the Salvage Bag
+        # move failed (bag gone or out of range) - fall through to scissors
+
+    scissors = find_item_serial_by_graphics(SCISSORS_GRAPHICS, bp_serial)
+    if not scissors:
+        return False
+    API.CancelTarget()
+    API.UseObject(scissors)
+    if API.WaitForTarget(timeout=2.0):
+        API.Target(target)
+        API.Pause(0.8)
+        return True
+    API.CancelTarget()
+    return False
+
+
+def get_tailoring_tier(skill):
+    """Return (tier_label, item_names) for the wiki tier that contains the given
+    REAL Tailoring skill (crossroads wiki table).
+
+    The craft loop re-checks this after every craft, so the moment skill crosses
+    a tier boundary the next suggested item is picked up automatically - there is
+    no trial-and-error across items or tiers. Returns ("", []) past all wiki
+    tiers (skill 120+).
+    """
+    for lo, hi, names in TAILOR_WIKI_TIERS:
+        if lo <= skill < hi:
+            return f"{lo:g}-{hi:g}", list(names)
+    return "", []
+
+
+def find_sewing_kit(bp_serial):
+    """Locates a sewing kit: backpack first, then the dedicated sewing-kit bag.
+
+    Returns the kit serial (or None). The kit bag itself is searched through
+    Data_Items.sewingKitBagSerial - it is where sewing kits are stored when
+    not in use. Kits inside the bag are MOVED into the backpack before being
+    returned, because a sewing kit can only be used while it is in the
+    backpack (UseObject on an item inside a closed bag does nothing).
+    """
+    kit_serial = find_item_serial_by_graphics([SEWING_KIT_GRAPHIC], bp_serial)
+    if kit_serial:
+        return kit_serial
+    try:
+        if sewingKitBagSerial and int(sewingKitBagSerial) > 0:
+            kit = find_item_in_container(SEWING_KIT_GRAPHIC, int(sewingKitBagSerial))
+            if kit:
+                bag_kit_serial = get_item_serial(kit)
+                if not bag_kit_serial:
+                    return None
+                if not bp_serial:
+                    API.SysMsg("Tailoring: no backpack serial - cannot pull sewing kit "
+                               "from the bag.", 33)
+                    return None
+                # Drag the kit from the bag into the backpack so it is usable.
+                move_item_stack(bag_kit_serial, bp_serial)
+                if find_item_serial_by_graphics([SEWING_KIT_GRAPHIC], bp_serial):
+                    return bag_kit_serial
+                # Move failed (bag locked? out of space?) - re-check the bag in
+                # case the item is still there, then fall through to None.
+                API.SysMsg("Tailoring: could not move sewing kit from bag to backpack.", 33)
+    except Exception as e:
+        API.SysMsg(f"Tailoring: sewing kit bag lookup failed ({e}).", 33)
+    return None
+
+
+def train_tailoring():
+    if not should_train_skill("Tailoring"):
+        API.SysMsg("Skipping Tailoring (not set to Up or already at cap).", 68)
+        return
+
+    bp = get_backpack_serial()
+    kit_serial = find_sewing_kit(bp)
+    if not kit_serial:
+        API.SysMsg("Skipping Tailoring (no Sewing Kit in backpack or sewing kit bag "
+                   f"{int(sewingKitBagSerial):#x}).", 68)
+        return
+
+    skill = get_skill_value("Tailoring")
+    tier_label, tier_names = get_tailoring_tier(skill)
+    if not tier_names:
+        API.SysMsg(f"Skipping Tailoring (skill {skill:.1f} is past all wiki tiers - "
+                   f"nothing suggested to craft).", 68)
+        return
+    if all(n not in TAILOR_BOD_ITEMS for n in tier_names):
+        API.SysMsg(f"Tailoring: no gump data yet for tier {tier_label} item(s): "
+                   f"{', '.join(tier_names)} - run Dump_Tailoring_Gump.py once, then "
+                   f"re-run Training.py.", 33)
+        return
+    if skill < TAILOR_WIKI_TIERS[0][1]:
+        API.SysMsg(f"[Tailoring] Skill {skill:.1f} is below 29 - crafting cheapest cloth items "
+                   f"(wiki suggests buying skill from an NPC tailor instead).", 68)
+    leather_tier_start = next((lo for lo, hi, names in TAILOR_WIKI_TIERS
+                               if any(TAILOR_BOD_ITEMS.get(n, {}).get("res") == "leather" for n in names)), None)
+    if leather_tier_start is not None and skill >= leather_tier_start:
+        leather = count_tailoring_leather(bp)
+        if leather < TAILORING_LEATHER_MIN:
+            API.SysMsg(f"[Tailoring] Only {leather} leather in backpack - studded tiers "
+                       f"({leather_tier_start:g}+) need leather (cut leather or leather).", 68)
+
+    if TAILORING_SALVAGE_BAG:
+        try:
+            if not API.FindItem(TAILORING_SALVAGE_BAG):
+                API.SysMsg(f"Tailoring: Salvage Bag {TAILORING_SALVAGE_BAG:#x} not found - "
+                           "crafted items will fall back to scissor cuts.", 68)
+        except Exception:
+            pass
+    if not find_item_serial_by_graphics(SCISSORS_GRAPHICS, bp):
+        API.SysMsg("Tailoring: no scissors in backpack - they are needed to cut bolts of "
+                   "cloth. Add a pair of scissors, or set TAILORING_SALVAGE_BAG to reclaim "
+                   "crafted products.", 33)
+        return
+    # Pre-restock: bolts of cloth and leather come from the resource bag
+    try:
+        if not API.FindItem(TAILORING_RESOURCES_BAG):
+            API.SysMsg(f"Tailoring: resource bag {TAILORING_RESOURCES_BAG:#x} not found - "
+                       "bolts of cloth / leather must be in the backpack already.", 33)
+    except Exception:
+        pass
+
+    skill_cap = get_skill_cap("Tailoring")
+    API.SysMsg(f"[Tailoring] Crafting clothing. Skill: {get_skill_value('Tailoring'):.1f} / "
+               f"{skill_cap:.1f}", 66)
+
+    announced_tier = None    # tier last announced via SysMsg
+    last_skill = get_skill_value("Tailoring")
+    crafts = 0
+    open_failures = 0        # consecutive gump-reopen failures (escape hatch)
+    zero_gain_crafts = 0     # crafts since last skill gain (global watchdog)
+
+    while should_train_skill("Tailoring") and not API.Player.IsDead:
+        # Close the crafting gump before manipulating scissors/cloth
+        if API.HasGump(CRAFT_GUMP_ID) and count_cut_cloth(bp) < TAILORING_CLOTH_MIN:
+            API.CloseGump(CRAFT_GUMP_ID)
+            API.Pause(0.3)
+        if not ensure_tailoring_cloth(bp):
+            API.SysMsg(f"Tailoring: out of cloth - no bolts in backpack or resource bag "
+                       f"{TAILORING_RESOURCES_BAG:#x} (and cut cloth + scissors must be "
+                       "in the backpack).", 33)
+            break
+
+        # Pick the wiki-suggested item for the CURRENT real skill on every craft:
+        # when skill crosses a tier boundary the next item is used automatically.
+        skill_now = get_skill_value("Tailoring")
+        tier_label, tier_names = get_tailoring_tier(skill_now)
+        avail = [n for n in tier_names if n in TAILOR_BOD_ITEMS]
+        missing = [n for n in tier_names if n not in TAILOR_BOD_ITEMS]
+        if tier_label != announced_tier:
+            announced_tier = tier_label
+            if avail:
+                API.SysMsg(f"[Tailoring] Skill {skill_now:.1f} - wiki tier {tier_label}: "
+                           f"crafting '{avail[0]}'.", 66)
+            else:
+                API.SysMsg(f"[Tailoring] Skill {skill_now:.1f} - wiki tier {tier_label}: "
+                           f"no gump data for {', '.join(missing)}.", 66)
+        if not avail:
+            API.SysMsg(f"Tailoring: tier {tier_label} item(s) not in TAILOR_BOD_ITEMS: "
+                       f"{', '.join(missing)} - run Dump_Tailoring_Gump.py once, then "
+                       f"re-run Training.py.", 33)
+            break
+        name = avail[0]
+        spec = TAILOR_BOD_ITEMS[name]
+        item_graphic = spec.get("itemID", 0)
+
+        # Leather tiers (studded 99.6+): keep leather stocked in the backpack by
+        # pulling more from the tailoring resource bag.
+        if spec.get("res") == "leather":
+            have = count_tailoring_leather(bp)
+            if have < TAILORING_LEATHER_MIN:
+                pulled = pull_tailoring_resources(bp, LEATHER_ITEMS,
+                                                  TAILORING_LEATHER_MIN - have)
+                if not pulled:
+                    API.SysMsg(f"Tailoring: '{name}' needs leather but none in backpack "
+                               f"or resource bag {TAILORING_RESOURCES_BAG:#x} (backpack may "
+                               "be at weight limit) - stopping stage.", 33)
+                    break
+
+        if not API.HasGump(CRAFT_GUMP_ID):
+            API.CancelTarget()
+            API.UseObject(kit_serial)
+            if not API.WaitForGump(CRAFT_GUMP_ID, 3.0):
+                open_failures += 1
+                if open_failures >= 4:
+                    kit_gone = not find_sewing_kit(bp)
+                    if kit_gone:
+                        API.SysMsg("Tailoring: sewing kit disappeared (lost during a failed craft?) - stopping stage.", 33)
+                    else:
+                        API.SysMsg("Tailoring: crafting gump stopped opening after 4 tries - stopping stage.", 33)
+                    break
+                API.Pause(1.0)
+                continue
+
+        if item_graphic:
+            before_serials = ({it.Serial for it in (API.FindTypeAll(item_graphic, bp) or [])}
+                              if hasattr(API, "FindTypeAll") else set())
+        elif hasattr(API, "ItemsInContainer"):
+            # Product graphic unknown - snapshot the whole backpack instead
+            before_serials = {it.Serial for it in (API.ItemsInContainer(bp) or [])}
+        else:
+            API.SysMsg(f"[Tailoring] '{name}' has no itemID and API lacks "
+                       f"ItemsInContainer - cannot auto-reclaim products; add them "
+                       f"to _Data/Data_BOD.py with a real itemID.", 33)
+            before_serials = None
+
+        if API.HasGump(CRAFT_GUMP_ID):
+            API.ReplyGump(spec["catBtn"], CRAFT_GUMP_ID)
+            API.Pause(0.8)
+        if API.HasGump(CRAFT_GUMP_ID):
+            API.ReplyGump(spec["itemBtn"], CRAFT_GUMP_ID)
+            API.Pause(1.6)
+
+        open_failures = 0
+        crafts += 1
+        # Reclaim the crafted item: into the Salvage Bag if configured, else cut
+        # with scissors (failed crafts produce nothing, which reclaim_crafted_item
+        # handles gracefully).
+        if before_serials is not None:
+            reclaim_crafted_item(bp, item_graphic, before_serials, TAILORING_SALVAGE_BAG)
+
+        # Sewing kit restock: the kit is consumed by crafting - pull a fresh one
+        # from the dedicated sewing kit bag whenever the backpack runs dry.
+        if count_type_in_container(SEWING_KIT_GRAPHIC, bp) < TAILORING_KIT_MIN:
+            new_kit = find_sewing_kit(bp)
+            if new_kit:
+                kit_serial = new_kit
+            else:
+                API.SysMsg("Tailoring: sewing kit consumed and none left in backpack or "
+                           "sewing kit bag - stopping stage.", 33)
+                break
+
+        cur = get_skill_value("Tailoring")
+        if cur > last_skill:
+            last_skill = cur
+            zero_gain_crafts = 0
+        else:
+            zero_gain_crafts += 1
+            if zero_gain_crafts >= TAILORING_MAX_ZERO_GAIN_CRAFTS:
+                API.SysMsg(f"Tailoring: no skill gain in {zero_gain_crafts} crafts of "
+                           f"'{name}' - stopping stage (check cloth, scissors and the "
+                           f"sewing kit).", 33)
+                break
+
+    if API.HasGump(CRAFT_GUMP_ID):
+        API.CloseGump(CRAFT_GUMP_ID)
+
+    if not API.Player.IsDead:
+        API.SysMsg(f"Tailoring training finished ({crafts} crafts)! Current skill: {get_skill_value('Tailoring'):.1f}", 65)
+
+
+# ==========================================
+# Stage: Cooking (home hearth: rib -> backpack + skillet tool -> fire -> fridge)
+# ==========================================
+
+COOK_RAW_RIBS_ID = 0x09F1        # Cut of Raw Ribs (same graphic as the pet-food MEAT_ID)
+COOK_COOKED_RIBS_ID = 0x09F2     # Cooked Cut of Ribs
+COOK_SKILLET_ID = 0x097F         # Skillet - double-clicked to open the cook gump.
+                                 # NO fixed skillet serial: the serial dies with the
+                                 # skillet when it wears out, so it is found BY TYPE
+                                 # every cycle (that is what gets UseObject'd).
+COOK_GUMP_SELECT_BTN = 22        # Craft gump button: the ribs loaded in the skillet
+COOK_GUMP_COOK_BTN = 37          # Craft gump button: cook them
+COOK_GUMP_TIMEOUT = 6.0          # Seconds to wait for the skillet's gump after UseObject
+COOK_MAX_ZERO_GAIN = 40          # Hard stop: this many ribs cooked with zero skill gain
+COOK_MAX_FIRE_FAILURES = 6       # Hearth-gump open retries before the stage gives up
+
+
+def find_skillet_serial(bp_serial):
+    """Finds the skillet BY GRAPHIC: backpack first, then anywhere in range."""
+    if bp_serial:
+        item = API.FindType(COOK_SKILLET_ID, bp_serial)
+        if item:
+            return item
+    return API.FindType(COOK_SKILLET_ID)
+
+
+def ensure_skillet_in_backpack(bp_serial):
+    """Makes sure the skillet is in the backpack (it is double-clicked to cook, and
+    the gump only sees items the character is carrying). Returns its serial, or None
+    if no skillet exists."""
+    skillet = find_skillet_serial(bp_serial)
+    if not skillet:
+        return None
+    skillet_serial = skillet.Serial if hasattr(skillet, "Serial") else skillet
+    if bp_serial and int(getattr(skillet, "Container", 0) or 0) != int(bp_serial):
+        # Skillet is stored elsewhere (e.g. the fridge) - bring it to the backpack.
+        move_item_stack(skillet_serial, bp_serial, 1)
+        # The client cache can lag right after a move (especially right after a
+        # skillet swap when the old one wore out), so verify the skillet actually
+        # landed - with retries - before declaring it missing.
+        for _ in range(6):
+            skillet = API.FindType(COOK_SKILLET_ID, bp_serial)
+            if skillet:
+                return skillet.Serial if hasattr(skillet, "Serial") else skillet
+            API.Pause(0.5)
+        # Fallback: global search and check where it ended up.
+        skillet = API.FindType(COOK_SKILLET_ID)
+        if skillet and int(getattr(skillet, "Container", 0) or 0) == int(bp_serial):
+            return skillet.Serial if hasattr(skillet, "Serial") else skillet
+        return None
+    return skillet_serial
+
+
+def find_fresh_cooked_ribs(bp_serial):
+    """Returns a cooked-ribs item that is NOT already sitting in the fridge.
+
+    Backpack first (the normal cooking result), then anywhere in range - fridge
+    contents are skipped so we never re-move old stock.
+    """
+    if bp_serial:
+        for it in (API.FindTypeAll(COOK_COOKED_RIBS_ID, bp_serial) or []):
+            if get_item_amount(it) > 0:
+                return it
+    for it in (API.FindTypeAll(COOK_COOKED_RIBS_ID) or []):
+        if int(getattr(it, "Container", 0) or 0) != int(FRIDGE_BAG):
+            return it
+    return None
+
+
+def train_cooking():
+    if not should_train_skill("Cooking"):
+        API.SysMsg("Skipping Cooking (not set to Up or already at cap).", 68)
+        return
+
+    bp = get_backpack_serial()
+    if not find_skillet_serial(bp):
+        API.SysMsg(f"Skipping Cooking (no skillet {COOK_SKILLET_ID:#06x} in the backpack "
+                   "or anywhere nearby).", 68)
+        return
+
+    # Sanity check: the fridge must hold raw ribs (we are at home and stocked).
+    if not find_item_in_container(COOK_RAW_RIBS_ID, FRIDGE_BAG):
+        API.SysMsg(f"Skipping Cooking (no cut of raw ribs {COOK_RAW_RIBS_ID:#06x} in the "
+                   f"fridge {FRIDGE_BAG:#010x} - are we home and stocked?).", 68)
+        return
+
+    API.SysMsg(f"[Cooking] Cooking cut of ribs (skillet + home hearth). Skill: "
+               f"{get_skill_value('Cooking'):.1f} / {get_skill_cap('Cooking'):.1f}", 66)
+
+    last_skill = get_skill_value("Cooking")
+    zero_gain = 0
+    cooked = 0
+    fire_failures = 0
+
+    def sweep_cooked_to_fridge(bp_serial):
+        """Move any cooked ribs that happen to be around (backpack first) into the
+        fridge. No waiting - if nothing is found, returns 0 immediately."""
+        moved = 0
+        while not API.Player.IsDead and moved < 50:
+            result = find_fresh_cooked_ribs(bp_serial)
+            if not result:
+                break
+            result_serial = result.Serial if hasattr(result, "Serial") else result
+            move_item_stack(result_serial, FRIDGE_BAG, 1)
+            moved += 1
+            API.Pause(0.2)
+        return moved
+
+    while should_train_skill("Cooking") and not API.Player.IsDead:
+        if API.HasGump(CRAFT_GUMP_ID):
+            API.CloseGump(CRAFT_GUMP_ID)
+            API.Pause(0.3)
+
+        # Pick up any cooked ribs from earlier attempts that have appeared by now
+        # (cooked food can show up a few seconds after the cook click).
+        cooked += sweep_cooked_to_fridge(bp)
+
+        skillet_serial = ensure_skillet_in_backpack(bp)
+        if not skillet_serial:
+            # One second chance: the cache may still be settling after a swap.
+            API.Pause(1.0)
+            skillet_serial = ensure_skillet_in_backpack(bp)
+        if not skillet_serial:
+            API.SysMsg("[Cooking] skillet disappeared mid-training - stopping stage.", 33)
+            break
+
+        # 1. Make sure we are carrying exactly ONE raw rib. If the backpack already
+        #    holds one (e.g. left over from a hearth-gump retry), do NOT pull another:
+        #    one rib is all that is needed for skill gain, extra meat is just waste.
+        #    The move is VERIFIED before the skillet is used: a silently failed rib
+        #    move (e.g. backpack over the weight limit) leaves the skillet with
+        #    nothing to cook, which could keep the gump from opening.
+        def carrying_raw_ribs():
+            for it in (API.FindTypeAll(COOK_RAW_RIBS_ID, bp) or []):
+                if get_item_amount(it) > 0:
+                    return True
+            return False
+
+        if not carrying_raw_ribs():
+            ribs = find_item_in_container(COOK_RAW_RIBS_ID, FRIDGE_BAG)
+            if not ribs:
+                API.SysMsg("[Cooking] out of raw ribs in the fridge - stopping stage.", 33)
+                break
+            rib_serial = ribs.Serial if hasattr(ribs, "Serial") else ribs
+            move_item_stack(rib_serial, bp, 1)
+            # Verify the rib actually landed (cache can lag; a weight-limit or
+            # blocked move fails silently).
+            for _ in range(4):
+                if carrying_raw_ribs():
+                    break
+                API.Pause(0.5)
+            if not carrying_raw_ribs():
+                API.SysMsg("[Cooking] could not move a cut of raw ribs into the backpack "
+                           "(over weight limit or move blocked) - stopping stage.", 33)
+                break
+
+        # Final gear check right before using the skillet: the cook gump only opens
+        # when the character is carrying both the tool and the food.
+        if not API.FindType(COOK_SKILLET_ID, bp):
+            API.SysMsg("[Cooking] skillet is not in the backpack - stopping stage.", 33)
+            break
+
+        # 2. Use the SKILLET itself (found by type this cycle) and work the cook
+        #    gump (recorded buttons: select ribs, cook). Never a fixed serial - the
+        #    old one died with the skillet when it wore out.
+        API.ClearJournal()
+        API.UseObject(skillet_serial)
+        if not API.WaitForGump(CRAFT_GUMP_ID, COOK_GUMP_TIMEOUT):
+            fire_failures += 1
+            if API.InJournalAny(["too far", "cannot reach", "close enough"]):
+                API.SysMsg("[Cooking] can't reach the skillet/hearth - stopping stage.", 33)
+                break
+            if fire_failures >= COOK_MAX_FIRE_FAILURES:
+                recent = API.GetJournalEntries(15) or []
+                tail = " | ".join((e.Text or "") for e in recent[-4:]) or "(no journal)"
+                API.SysMsg(f"[Cooking] skillet cook gump never opened after "
+                           f"{COOK_MAX_FIRE_FAILURES} tries (skillet+rib confirmed in "
+                           f"backpack). Journal: {tail}", 33)
+                break
+            # Re-check the gear: if the skillet wore out between tries, pull the
+            # replacement and use its FRESH serial on the next attempt.
+            skillet_serial = ensure_skillet_in_backpack(bp)
+            if not skillet_serial:
+                API.Pause(1.0)
+                skillet_serial = ensure_skillet_in_backpack(bp)
+            if not skillet_serial:
+                API.SysMsg("[Cooking] skillet disappeared mid-training - stopping stage.", 33)
+                break
+            API.Pause(1.0)
+            continue
+        fire_failures = 0
+
+        API.Pause(0.5)
+        if API.HasGump(CRAFT_GUMP_ID):
+            API.ReplyGump(COOK_GUMP_SELECT_BTN, CRAFT_GUMP_ID)
+        if not API.WaitForGump(CRAFT_GUMP_ID, COOK_GUMP_TIMEOUT):
+            # The menu closed between steps (this happened right after a skillet
+            # swap in the past). Don't give up on the whole stage - retry from the
+            # hearth like any other gump failure.
+            fire_failures += 1
+            if fire_failures >= COOK_MAX_FIRE_FAILURES:
+                API.SysMsg(f"[Cooking] cook menu kept closing ({fire_failures} tries) - "
+                           "stopping stage.", 33)
+                break
+            API.SysMsg(f"[Cooking] cook menu closed unexpectedly - retry "
+                       f"{fire_failures}/{COOK_MAX_FIRE_FAILURES}.", 33)
+            API.Pause(1.0)
+            continue
+        API.Pause(0.5)
+        API.ReplyGump(COOK_GUMP_COOK_BTN, CRAFT_GUMP_ID)
+
+        # 3. Don't wait for a result - if cooked ribs are around, move them to the
+        #    fridge; if not, it doesn't matter, keep cooking the next rib.
+        API.Pause(0.5)
+        cooked += sweep_cooked_to_fridge(bp)
+
+        cur = get_skill_value("Cooking")
+        if cur > last_skill:
+            last_skill = cur
+            zero_gain = 0
+        else:
+            zero_gain += 1
+            if zero_gain >= COOK_MAX_ZERO_GAIN:
+                API.SysMsg(f"[Cooking] no skill gain in {zero_gain} cooked ribs - stopping "
+                           "stage.", 33)
+                break
+
+    if API.HasGump(CRAFT_GUMP_ID):
+        API.CloseGump(CRAFT_GUMP_ID)
+
+    if not API.Player.IsDead:
+        API.SysMsg(f"Cooking training finished ({cooked} ribs moved to fridge)! "
+                   f"Current skill: {get_skill_value('Cooking'):.1f}", 65)
+
+
 def main():
     stages = [
         # First: Animal Taming (hunts wild animals near home until capped)
@@ -2201,6 +2880,10 @@ def main():
         train_detect_hidden,
         train_hiding,
         train_stealth,
+        # Home crafting (Sewing Kit + cloth)
+        train_tailoring,
+        # Home cooking (skillet + hearth: raw ribs in, cooked ribs back to the fridge)
+        train_cooking,
         # Passive / movement training (Meditation is time-boxed)
         train_meditation_skill,
         # Spellweaving last (needs the Arcanist quest book; not done yet)
