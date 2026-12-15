@@ -81,7 +81,13 @@ def DetermineRole():
         return "Mage"
     elif Utils.HasWeaponSkillAbove30():
         return "Combat (Default)"
-    return "Unknown"
+    # Last-resort inference when no marker skill matched: Tactics >= 40 fights
+    # like a Knight, Magery >= 40 casts like a Mage. Checked in that order.
+    if Utils.GetSkill('Tactics') >= 40.0:
+        return "Knight"
+    if Utils.GetSkill('Magery') >= 40.0:
+        return "Mage"
+    return "Default"
 
 
 # ==========================================
@@ -187,7 +193,7 @@ def main():
         }
         factory_name = role_aliases.get(characterRole, characterRole)
 
-        if characterRole == "Unknown":
+        if characterRole == "Default":
             Log("ERROR: No role matched. Check your character's skills.")
             return
 
