@@ -1419,20 +1419,70 @@ def RememberPet(scan_distance=50):
             return False
         if "tamed" in n or "a pet" in n:          # default UO naming (fallback)
             return True
-        if pname and n.startswith(pname + " "):   # '<CharName> <Type>' convention
-            return True
+        if pname:
+            if n == pname:                        # renamed to EXACTLY the char name -
+                return True                       # Training.py's taming stage does this
+            if n.startswith(pname + " "):         # '<CharName> <Type>' convention
+                return True
         return False
 
     candidates = [m for m in mobiles if _is_pet(m) and getattr(m, "Serial", None) != pserial]
     if not candidates:
         _PET_SERIAL, _PET_NAME = None, ""
-        api.SysMsg("Pet not found at startup - pet feeding disabled for this run.", 33)
+        # Diagnostic: show what the scan DID see, so a missed pet (odd name,
+        # out of range, client list not filled yet) can be told apart from a
+        # naming-convention mismatch.
+        try:
+            names = [str(getattr(m, "Name", "")).strip() for m in mobiles
+                     if getattr(m, "Serial", None) != pserial]
+            sample = ", ".join(n for n in names[:8] if n) or "(none)"
+            api.SysMsg(f"Pet not found at startup ({len(mobiles)} mobiles in range; names: {sample}). "
+                       f"Will keep re-scanning for 10 min.", 33)
+        except Exception:
+            api.SysMsg("Pet not found at startup - will keep re-scanning for 10 min.", 33)
         return None
     best = min(candidates, key=lambda m: getattr(m, "Distance", 99))
     _PET_SERIAL = getattr(best, "Serial", None)
     _PET_NAME = str(getattr(best, "Name", "")).strip()
     api.SysMsg(f"Pet remembered: {_PET_NAME} [0x{_PET_SERIAL:08X}] - feeding armed.", 117)
     return _PET_SERIAL
+
+
+# Lazy retry for a missed start-up scan: if RememberPet found nothing (pet out
+# of view, client mobile list still filling, odd naming), re-scan every 60s for
+# the first 10 minutes of the run. After that we stay silent - the pet may show
+# up later, but a 24/7 bot shouldn't keep scanning forever for a pet that may
+# simply not exist this session.
+_PET_REMEMBER_RETRY_SEC = 60.0
+_PET_REMEMBER_GIVEUP_SEC = 600.0
+_petRememberFirstCall = 0.0
+
+
+def EnsurePetRemembered():
+    """
+    Throttled retry around RememberPet, called every tick from the orchestrator
+    (next to EnsurePetGuarding). No-op once a pet is remembered; silent when the
+    character has fewer than 4 pet slots (feeding disabled by design).
+    """
+    global _petRememberFirstCall
+    if _PET_SERIAL:
+        return
+    now = time.time()
+    if _petRememberFirstCall == 0.0:
+        _petRememberFirstCall = now   # start-up RememberPet() just ran; give it a beat
+        return
+    if now - _petRememberFirstCall > _PET_REMEMBER_GIVEUP_SEC:
+        return
+    if not CheckTimer('petRememberRetry'):
+        return
+    try:
+        if int(API.Player.FollowersMax) < 4:
+            return                      # feeding disabled by design - stay silent
+    except Exception:
+        pass
+    SetTimer('petRememberRetry', _PET_REMEMBER_RETRY_SEC)
+    api.SysMsg("Pet Feed: no pet remembered yet - re-scanning for one...", 117)
+    RememberPet(scan_distance=50)
 
 
 def GetCachedPet():

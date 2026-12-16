@@ -248,6 +248,10 @@ def main():
                 except Exception as fe:
                     LogError(f"FeedPetIfNeeded: {fe}")
                 try:
+                    Utils.EnsurePetRemembered()   # lazy retry: re-scan every 60s for the first 10 min if the start-up scan missed the pet
+                except Exception as pre:
+                    LogError(f"EnsurePetRemembered: {pre}")
+                try:
                     Utils.EnsurePetGuarding()     # one-shot at start: whisper 'All guard', retry until the journal confirms; no-op without a pet
                 except Exception as ge:
                     LogError(f"EnsurePetGuarding: {ge}")
