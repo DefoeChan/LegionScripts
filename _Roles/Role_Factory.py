@@ -8,6 +8,7 @@ from _Roles.Role_Cook import Role_Cook
 from _Roles.Role_Bowyer import Role_Bowyer
 from _Roles.Role_RailWalker import Role_RailWalker
 from _Roles.Role_Lumberjack import Role_Lumberjack
+from _Roles.Role_Tamer import Role_Tamer
 from _Roles.Role_Miner import Role_Miner  # Placeholder for others
 
 class RoleFactory:
@@ -18,6 +19,7 @@ class RoleFactory:
         """
         roles = {
             "Archer Tamer": Role_ArcherTamer,
+            "Tamer": Role_Tamer,
             "Knight": Role_Knight,
             "Mage": Role_Mage,
             "Discord Mage": Role_DiscordMage,

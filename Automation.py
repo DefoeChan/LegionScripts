@@ -71,6 +71,16 @@ def DetermineRole():
         # Lumberjack is knight-like (sword/parry/tactics/bushido/chivalry) but carries
         # Lumberjacking, so it must be matched before IsKnight() swallows it.
         return "Lumberjack"
+    elif (Utils.GetSkill('Animal Taming') >= 115.0
+          and Utils.GetSkill('Animal Lore') >= 115.0
+          and Utils.GetSkill('Veterinary') > 30.0
+          and Utils.GetSkill('Magery') >= 100.0):
+        # Tamer build: Taming 120 / Lore 120 / Vet 100 / Magery 100 / EI 100 /
+        # Meditation 80 / Resisting Spells 100. High taming+lore WITH real Magery
+        # -> mage-combat pet tank. Checked before IsArcherTamer()/IsKnight() so a
+        # taming-heavy char is never misrouted (IsArcherTamer wants Archery/Chivalry
+        # >= 40, which this build lacks, but the explicit check keeps it obvious).
+        return "Tamer"
     elif Utils.IsKnight():
         return "Knight"
     elif Utils.IsArcherTamer():

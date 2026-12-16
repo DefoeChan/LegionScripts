@@ -60,6 +60,7 @@ Each file contains a class inheriting from `RoleBase` (`Role_Base.py`), defining
 - `Role_Mage.py`: Handles combat, magery, and meditation.
 - `Role_Knight.py`: Handles combat and tanking.
 - `Role_ArcherTamer.py`: Handles archery and animal taming.
+- `Role_Tamer.py`: Mage-combat pet tank (Taming/Lore 115+, Vet 30+, Magery 100+). Subclasses Role_Mage: Energy Bolt combat, meditation, corpse looting - but never kites; stays beside the pet and bandages it when poisoned or below 85% HP.
 - `Role_Bowyer.py`: Handles bow making.
 - `Role_Cook.py`: Handles cooking.
 - `Role_Lumberjack.py`: Handles woodcutting.
