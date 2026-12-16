@@ -30,6 +30,10 @@ class Role_Mage(RoleBase):
     # Flipped to True by Role_DiscordMage
     is_discord_mage = False
 
+    # Flipped to False by roles that tank beside a pet instead of kiting (Tamer):
+    # they never back off from enemies, they hold near their pet and cast from there.
+    kites_enemies = True
+
     # Minimum seconds a target is held before re-evaluation (anti flip-flop)
     TARGET_HOLD_MIN_SEC = 4.0
 
@@ -324,8 +328,13 @@ class Role_Mage(RoleBase):
         if not mobs:
             return
 
-        # 1. Back off immediately if any aggressive mob gets too close (<= 5 tiles)
-        is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_SPELL_RANGE)
+        # 1. Back off immediately if any aggressive mob gets too close (<= 5 tiles).
+        #    Pet-tank roles (kites_enemies = False, see Role_Tamer) skip the kite:
+        #    they stay beside their pet and let it take the hits instead.
+        if self.kites_enemies:
+            is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_SPELL_RANGE)
+        else:
+            is_retreating = False
 
         # 2. Heal / cure self (can be cast while retreating or at safe distance)
         if self.HandleMageHealing():
