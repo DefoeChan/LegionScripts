@@ -117,11 +117,15 @@ class Role_ArcherTamer(RoleBase):
 
         return False
 
-    def HandleChivalryCombatSpells(self, target):
-        """Offensive Chivalry: Enemy of One damage buff (needs 60+ Chiv)."""
+    def HandleChivalryCombatSpells(self, target, pre_cast_delay=0.0):
+        """Offensive Chivalry: Enemy of One damage buff (needs 60+ Chiv).
+        pre_cast_delay: optional pause before casting so the pet engages the
+        target first and takes aggro before we add spell damage on top."""
         chiv = Utils.GetSkill('Chivalry')
         mana = getattr(self.api.Player, "Mana", 100)
         if chiv >= 60.0 and mana >= 15 and Utils.CheckTimer('enemyOfOneTimer'):
+            if pre_cast_delay > 0:
+                self.api.Pause(pre_cast_delay)
             self.api.CancelTarget()
             self.api.CastSpell('Enemy of One')
             if self.api.WaitForTarget(timeout=2.4):
@@ -232,10 +236,13 @@ class Role_ArcherTamer(RoleBase):
             Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
-        # 7. Chivalry combat spell (80+ Chiv build): Enemy of One damage buff
-        if self.HandleChivalryCombatSpells(targetToAttack):
-            return
-
-        # 8. Loose the arrow (client fires the equipped bow at the target)
+        # 7. Loose the arrow FIRST (client fires the equipped bow at the target).
+        #    Attack order matters: the pet engages on the attack and takes aggro
+        #    before we add spell damage, so it stays the tank.
         Utils.SetWarModeSafe(True)
         self.api.Attack(targetToAttack.Serial)
+
+        # 8. Chivalry combat spell (80+ Chiv build): Enemy of One damage buff,
+        #    held ~1s after the arrow so the pet gets first bite and aggro.
+        if self.HandleChivalryCombatSpells(targetToAttack, pre_cast_delay=1.0):
+            return

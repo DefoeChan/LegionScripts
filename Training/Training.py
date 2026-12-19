@@ -1,8 +1,18 @@
+import os
+import sys
+
+# This script lives in LegionScripts/Training/ but its imports (API, _Data.*)
+# live in the LegionScripts root. Make sure the root is importable no matter
+# where the client launches the script from.
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
 import API
 import time
 
 from _Data.Data_BOD import TAILOR_BOD_ITEMS
-from _Data.Data_Items import sewingKitBagSerial, FRIDGE_BAG
+from _Data.Data_Items import sewingKitBagSerial, FRIDGE_BAG, CUT_LEATHER_ID, bandageItemID
 from _Data.Data_Materials import LEATHER_ITEMS
 
 # ==========================================
@@ -100,6 +110,25 @@ ANIMAL_LORE_NAMES = (                     # Animal name keywords (substring matc
     'goat', 'mountain goat', 'pig', 'boar', 'walrus', 'rat', 'sewer rat', 'mongbat',
     'gorilla', 'panther', 'cougar', 'black bear', 'brown bear', 'grizzly bear', 'timber wolf', 'grey wolf'
 )
+
+# Stage 22: Veterinary (bandage ally pets)
+# Recorded working sequence: API.UseObject(bandage_serial) -> Pause -> API.Target(pet_serial)
+BANDAGE_GRAPHIC = bandageItemID          # 0x0E21
+VET_DEAD_SKILL_THRESHOLD = 80.0          # >= this skill: bandage DEAD ally pets; below: hurt-but-alive pets
+VET_BANDAGE_TARGET_WAIT = 0.6            # Seconds between using the bandage and clicking the pet (target cursor grace)
+VET_BANDAGE_REAPPLY_DELAY = 1.4          # Delay after the result line: Vet timer is a fixed 2.0s, and the
+                                         # 0.6s target wait is inside it, so 2.0 - 0.6 = 1.4s here
+VET_STOP_POISON_SKILL = 80.0             # At this Vet skill, tell the guild to stop poisoning pets
+VET_STOP_POISON_MSG = "Stop Poisoning Pet"   # Exact guild-chat text (Training/Poison Pet.py watches for it)
+VET_BANDAGE_RESULT_KEYWORDS = [              # Journal lines meaning "bandage attempt done - reapply now"
+    "You have failed to cure your target!",
+    "You have cured the target of all poisons!",
+    "You finish applying the bandages.",
+    "You apply the bandages, but they barely help.",
+    "You did not stay close enough to heal your patient!",
+]
+VET_BANDAGE_RESULT_TIMEOUT = 8.0             # Fallback: reapply anyway if no result line shows up
+VET_BANDAGE_POLL_SEC = 0.25                  # Journal polling interval while waiting for a result
 
 # Stage 0: Animal Taming (first stage - hunts tameable wild animals near home)
 TAMING_RANGE = 18                    # Max tile range to find an animal to tame
@@ -310,7 +339,8 @@ CUT_CLOTH_GRAPHICS = [0x1766, 0x1767, 0x1765, 0x1768]
 BOLT_OF_CLOTH_GRAPHICS = [0x0F95, 0x0F96, 0x0F97, 0x0F98, 0x0F99, 0x0F9A, 0x0F9B, 0x0F9C]
 TAILORING_CLOTH_MIN = 12                   # Keep at least this many cut cloth in the backpack
 TAILORING_RESOURCES_BAG = 0x40DB91B9      # Tailoring resource bag: bolts of cloth + leather are pulled from here into the backpack when low
-TAILORING_LEATHER_MIN = 10                 # Warn below this many leather units (studded tiers 99.6+ need leather)
+TAILORING_LEATHER_MIN = 10                 # Trigger a leather restock below this many cut-leather units
+TAILORING_LEATHER_PULL = 200              # Cut leather units pulled per restock (bulk pull, user preference)
 BACKPACK_PULL_FREE_WEIGHT = 6              # Stop pulling resources when fewer stones of free weight remain (bolt of cloth = 5 stones)
 TAILORING_PULL_MAX = 20                    # Hard cap: never move more than 20 resource items from the bag in one pull
 TAILORING_KIT_MIN = 1                      # Keep at least this many sewing kits in the backpack
@@ -328,8 +358,8 @@ TAILOR_WIKI_TIERS = [
     (54.0, 65.0,  ["robe"]),                 # 16 cloth
     (65.0, 72.0,  ["kasa"]),                 # 10 cloth - pending gump data
     (72.0, 78.0,  ["ninja tabi"]),           # 10 cloth - pending gump data
-    (78.0, 99.6,  ["oil cloth"]),            # 1 cloth - pending gump data
-    (99.6, 106.0, ["studded hiro sode"]),    # 8 leather - pending gump data
+    (78.0, 99.5,  ["oil cloth"]),            # 1 cloth - oil cloth gain caps at 99.6; switch at >= 99.5 so the float 99.5999... never sticks on it
+    (99.5, 106.0, ["studded hiro sode"]),    # 8 leather - starts at 99.5 to close the gap with the oil cloth tier (pending gump data)
     (106.0, 110.0, ["studded leggings"]),    # 12 leather
     (110.0, 120.0, ["studded do"]),          # 14 leather - pending gump data
 ]
@@ -1380,7 +1410,9 @@ def _is_pet_name(name):
     if "tamed" in n or "a pet" in n:
         return True
     pname = str(getattr(API.Player, "Name", "")).strip().lower()
-    return bool(pname) and n.startswith(pname + " ")
+    if not pname:
+        return False
+    return n == pname or n.startswith(pname + " ")   # exact char name (taming-stage rename) OR '<CharName> <Type>'
 
 
 def find_nearby_pet(max_range=HEAL_RANGE):
@@ -1407,6 +1439,66 @@ def find_nearby_pet(max_range=HEAL_RANGE):
         return None
     pets.sort(key=lambda m: m.Distance)
     return pets[0]
+
+
+def find_ally_pet(dead=None, max_range=HEAL_RANGE):
+    """Finds the nearest allied pet (own or a guildmate's pet) within range, for Veterinary training.
+
+    dead=None : any pet (alive or dead)
+    dead=False: hurt but ALIVE pets only (0 < Hits < HitsMax)
+    dead=True : dead pets only
+
+    Pet test: ally notoriety + (UO pet naming convention OR animal mobile graphic).
+    Player characters have humanoid graphics that never match ANIMAL_LORE_BODY_IDS,
+    so guildmates themselves are excluded.
+    """
+    try:
+        mobiles = API.GetAllMobiles()
+    except Exception:
+        return None
+    if not mobiles:
+        return None
+
+    matches = []
+    for mob in mobiles:
+        try:
+            if not mob or mob.Serial == API.Player.Serial:
+                continue
+            if mob.Distance > max_range:
+                continue
+            notoriety = str(getattr(mob, "Notoriety", "")).lower()
+            if notoriety not in ("ally", "2", "green"):
+                continue
+            is_pet = _is_pet_name(getattr(mob, "Name", "")) or (
+                getattr(mob, "Graphic", None) in ANIMAL_LORE_BODY_IDS)
+            if not is_pet:
+                continue
+            is_dead = bool(getattr(mob, "IsDead", False))
+            if dead is True and not is_dead:
+                continue
+            if dead is False:
+                if is_dead:
+                    continue
+                hits = getattr(mob, "Hits", None)
+                hits_max = getattr(mob, "HitsMax", None) or 0
+                if hits is None or hits_max <= 0 or hits >= hits_max:
+                    continue        # alive but not hurt
+            matches.append(mob)
+        except Exception:
+            continue
+    if not matches:
+        return None
+    matches.sort(key=lambda m: m.Distance)
+    return matches[0]
+
+
+def find_bandage_serial():
+    """Finds a Bandage in the backpack (falls back to anywhere nearby)."""
+    bp_serial = get_backpack_serial()
+    bandage = API.FindType(BANDAGE_GRAPHIC, bp_serial) if bp_serial else None
+    if not bandage:
+        bandage = API.FindType(BANDAGE_GRAPHIC)
+    return get_item_serial(bandage)
 
 
 def find_nearest_animal(max_range=ANIMAL_LORE_RANGE):
@@ -1953,7 +2045,7 @@ def train_meditation_skill():
 
 
 # ==========================================
-# Stage 22: Veterinary Training (Cure on a nearby pet)
+# Stage 22: Veterinary Training (bandage ally pets)
 # ==========================================
 
 def train_veterinary():
@@ -1962,25 +2054,61 @@ def train_veterinary():
         return
 
     skill_cap = get_skill_cap("Veterinary")
-    API.SysMsg(f"[Veterinary] Healing pets. Skill: {get_skill_value('Veterinary'):.1f} / {skill_cap:.1f}", 66)
+    API.SysMsg(f"[Veterinary] Bandaging ally pets. Skill: {get_skill_value('Veterinary'):.1f} / {skill_cap:.1f}", 66)
+
+    # Tell the poison assistant to stand down once Vet reaches 80.0
+    # (also covers restarting this stage when already at/above 80).
+    poison_stop_sent = get_skill_value("Veterinary") >= VET_STOP_POISON_SKILL
+    if poison_stop_sent:
+        API.GuildMsg(VET_STOP_POISON_MSG)
 
     while should_train_skill("Veterinary") and not API.Player.IsDead:
-        pet = find_nearby_pet()
+        if not poison_stop_sent and get_skill_value("Veterinary") >= VET_STOP_POISON_SKILL:
+            poison_stop_sent = True
+            API.SysMsg(f"[Veterinary] Reached {VET_STOP_POISON_SKILL:.1f} - telling the guild to stop poisoning pets.", 68)
+            API.GuildMsg(VET_STOP_POISON_MSG)
+
+        # Skill split (per user): below 80 bandage hurt-but-alive pets;
+        # at/above 80 bandage dead pets.
+        want_dead = get_skill_value("Veterinary") >= VET_DEAD_SKILL_THRESHOLD
+        pet = find_ally_pet(dead=True if want_dead else False)
         if pet is None:
-            # Still set to Up and below cap - wait for a pet instead of moving on
-            API.SysMsg("Veterinary: no pet in range, waiting...", 68)
+            mode = "dead" if want_dead else "hurt but alive"
+            API.SysMsg(f"Veterinary: no {mode} ally pet in range, waiting...", 68)
             API.Pause(TARGET_RETRY_WAIT_SEC)
             continue
-        meditate_if_needed(6)
-        check_and_heal_allies()
-        if API.Player.IsDead:
-            break
+
+        bandage = find_bandage_serial()
+        if bandage is None:
+            API.SysMsg("Veterinary: no bandages in backpack, waiting...", 68)
+            API.Pause(TARGET_RETRY_WAIT_SEC)
+            continue
+
+        # Recorded working sequence: use the bandage item, wait for the
+        # target cursor, then click the pet by serial (WaitForTarget proved
+        # unreliable in this client, same fix as Animal Lore).
         if API.HasTarget():
             API.CancelTarget()
-        API.CastSpell("Cure")
-        if API.WaitForTarget(timeout=4.0):
-            API.Target(pet.Serial)
-        API.Pause(ACTIVE_SKILL_COOLDOWN_SEC)
+        API.ClearJournal()
+        API.UseObject(bandage)
+        API.Pause(VET_BANDAGE_TARGET_WAIT)
+        API.Target(pet.Serial)
+
+        # Reapply as soon as the client reports the bandage result, instead of
+        # waiting out the fixed 10.5s cooldown. Falls back to the timeout if no
+        # result line shows up (missed journal entry, lag, etc.).
+        result_start = time.time()
+        while not API.Player.IsDead:
+            if API.StopRequested:
+                return
+            if API.InJournalAny(VET_BANDAGE_RESULT_KEYWORDS, clearMatches=True):
+                # Result seen: pad out the rest of the fixed 2s Vet timer
+                # before re-applying (timeout path needs no pad - 8s already passed).
+                API.Pause(VET_BANDAGE_REAPPLY_DELAY)
+                break
+            if time.time() - result_start >= VET_BANDAGE_RESULT_TIMEOUT:
+                break
+            API.Pause(VET_BANDAGE_POLL_SEC)
 
     if not API.Player.IsDead:
         API.SysMsg(f"Veterinary training finished! Current skill: {get_skill_value('Veterinary'):.1f}", 65)
@@ -2237,9 +2365,32 @@ def backpack_free_weight():
     return None
 
 
-def pull_tailoring_resources(bp_serial, graphics, needed):
+def item_hue(item):
+    """Hue of an item (0 = no hue). Mirrors Utils.GetItemHue."""
+    return int(getattr(item, "Hue", getattr(item, "Color", 0)) or 0)
+
+
+def count_items_by_hue(container_serial, graphics, hue):
+    """Total stacked amount of the given graphics inside a container whose
+    hue matches exactly (hue 0 = plain/no-hue material)."""
+    total = 0
+    for g in graphics:
+        items = (API.FindTypeAll(g, container_serial) or []) if hasattr(API, "FindTypeAll") else []
+        for it in items:
+            if item_hue(it) == hue:
+                total += get_item_amount(it)
+    return total
+
+
+def pull_tailoring_resources(bp_serial, graphics, needed, item_cap=None, hue=None):
     """Moves up to `needed` units of the given graphics from the tailoring
     resource bag (TAILORING_RESOURCES_BAG) into the backpack.
+
+    item_cap overrides TAILORING_PULL_MAX for calls that should move in bulk
+    (e.g. the 200-unit cut leather restock).
+    hue filters the pull to stacks with exactly that hue (0 = plain leather;
+    hue 0x08AC = 2220 is spined leather and must never be pulled for
+    regular studded crafts).
 
     Guards against overfilling:
     - hard cap of TAILORING_PULL_MAX (20) items per call,
@@ -2253,15 +2404,29 @@ def pull_tailoring_resources(bp_serial, graphics, needed):
     """
     moved = 0
     stop = False
+    cap = item_cap if item_cap else TAILORING_PULL_MAX
     for g in graphics:
-        while moved < needed and not stop and moved < TAILORING_PULL_MAX:
+        while moved < needed and not stop and moved < cap:
             free = backpack_free_weight()
             if free is not None and free < BACKPACK_PULL_FREE_WEIGHT:
                 API.SysMsg(f"[Tailoring] Backpack nearly full ({free} weight free) - "
                            "not pulling more resources.", 68)
                 stop = True
                 break
-            item = find_item_in_container(g, TAILORING_RESOURCES_BAG)
+            item = None
+            if hue is not None and hasattr(API, "FindTypeAll"):
+                # Hue-aware pick: open the bag once, then take the first
+                # stack whose hue matches exactly (skip spined/hued leather).
+                API.UseObject(TAILORING_RESOURCES_BAG)
+                API.Pause(0.5)
+                for cand in (API.FindTypeAll(g, TAILORING_RESOURCES_BAG) or []):
+                    if item_hue(cand) == hue:
+                        item = cand
+                        break
+                if item is None:
+                    break  # no stacks of this hue left in the bag
+            else:
+                item = find_item_in_container(g, TAILORING_RESOURCES_BAG)
             serial = get_item_serial(item)
             if not serial:
                 break
@@ -2384,6 +2549,12 @@ def get_tailoring_tier(skill):
     a tier boundary the next suggested item is picked up automatically - there is
     no trial-and-error across items or tiers. Returns ("", []) past all wiki
     tiers (skill 120+).
+
+    Boundary note: oil cloth's ceiling (99.6) is handled by ending its tier at
+    99.5 - a skill stuck at the cap often reads as the float 99.5999..., which
+    is >= 99.5, so it always moves on to the studded leather tiers instead of
+    wasting cloth. No rounding: the API returns .NET Single values that don't
+    support round().
     """
     for lo, hi, names in TAILOR_WIKI_TIERS:
         if lo <= skill < hi:
@@ -2491,18 +2662,14 @@ def train_tailoring():
     zero_gain_crafts = 0     # crafts since last skill gain (global watchdog)
 
     while should_train_skill("Tailoring") and not API.Player.IsDead:
-        # Close the crafting gump before manipulating scissors/cloth
-        if API.HasGump(CRAFT_GUMP_ID) and count_cut_cloth(bp) < TAILORING_CLOTH_MIN:
+        # Close the crafting gump before manipulating materials/tools
+        if API.HasGump(CRAFT_GUMP_ID):
             API.CloseGump(CRAFT_GUMP_ID)
             API.Pause(0.3)
-        if not ensure_tailoring_cloth(bp):
-            API.SysMsg(f"Tailoring: out of cloth - no bolts in backpack or resource bag "
-                       f"{TAILORING_RESOURCES_BAG:#x} (and cut cloth + scissors must be "
-                       "in the backpack).", 33)
-            break
 
-        # Pick the wiki-suggested item for the CURRENT real skill on every craft:
-        # when skill crosses a tier boundary the next item is used automatically.
+        # Pick the wiki-suggested item for the CURRENT real skill FIRST: the
+        # recipe decides which material gets restocked - cloth tiers cut bolts,
+        # leather tiers (studded) pull cut leather, never the other way around.
         skill_now = get_skill_value("Tailoring")
         tier_label, tier_names = get_tailoring_tier(skill_now)
         avail = [n for n in tier_names if n in TAILOR_BOD_ITEMS]
@@ -2524,18 +2691,50 @@ def train_tailoring():
         spec = TAILOR_BOD_ITEMS[name]
         item_graphic = spec.get("itemID", 0)
 
-        # Leather tiers (studded 99.6+): keep leather stocked in the backpack by
-        # pulling more from the tailoring resource bag.
+        # Leather tiers (studded 99.5+): keep REGULAR cut leather (0x1081,
+        # hue 0) stocked in the backpack by pulling it from the same resource
+        # bag the bolts of cloth come from (TAILORING_RESOURCES_BAG).
+        # Hue matters: 0x08AC (2220) is SPINED leather - a different material
+        # that must never be pulled or counted for regular studded crafts.
         if spec.get("res") == "leather":
-            have = count_tailoring_leather(bp)
+            have = count_items_by_hue(bp, [CUT_LEATHER_ID], 0)
             if have < TAILORING_LEATHER_MIN:
-                pulled = pull_tailoring_resources(bp, LEATHER_ITEMS,
-                                                  TAILORING_LEATHER_MIN - have)
-                if not pulled:
-                    API.SysMsg(f"Tailoring: '{name}' needs leather but none in backpack "
-                               f"or resource bag {TAILORING_RESOURCES_BAG:#x} (backpack may "
-                               "be at weight limit) - stopping stage.", 33)
+                pulled = pull_tailoring_resources(bp, [CUT_LEATHER_ID],
+                                                  TAILORING_LEATHER_PULL,
+                                                  item_cap=TAILORING_LEATHER_PULL,
+                                                  hue=0)
+                if pulled:
+                    API.SysMsg(f"[Tailoring] Pulled {pulled} regular cut leather "
+                               f"(hue 0) from resource bag {TAILORING_RESOURCES_BAG:#x} "
+                               f"into the backpack (now "
+                               f"{count_items_by_hue(bp, [CUT_LEATHER_ID], 0)}).", 68)
+                else:
+                    # Diagnose: report what leather-type items are actually in
+                    # the resource bag so an empty bag vs. a weight/caching
+                    # problem is obvious from the log.
+                    try:
+                        API.UseObject(TAILORING_RESOURCES_BAG)
+                        API.Pause(0.5)
+                        diag = ", ".join(f"{lbl}={count_items_by_hue(TAILORING_RESOURCES_BAG, [g], h)}"
+                                         for g, h, lbl in ((0x1081, 0, "regular cut leather"),
+                                                           (0x1081, 0x08AC, "spined cut leather"),
+                                                           (0x1067, 0, "regular leather"),
+                                                           (0x1067, 0x08AC, "spined leather")))
+                    except Exception:
+                        diag = "bag unreadable"
+                    API.SysMsg(f"Tailoring: '{name}' needs cut leather but none could be "
+                               f"moved from resource bag {TAILORING_RESOURCES_BAG:#x} "
+                               f"(bag holds: {diag}; backpack may be at weight limit) - "
+                               "stopping stage.", 33)
                     break
+        else:
+            # Cloth recipes only: restock cut cloth by pulling/cutting bolts.
+            # Leather recipes never touch this (no wasted bolts of cloth).
+            if not ensure_tailoring_cloth(bp):
+                API.SysMsg(f"Tailoring: out of cloth - no bolts in backpack or resource bag "
+                           f"{TAILORING_RESOURCES_BAG:#x} (and cut cloth + scissors must be "
+                           "in the backpack).", 33)
+                break
 
         if not API.HasGump(CRAFT_GUMP_ID):
             API.CancelTarget()
