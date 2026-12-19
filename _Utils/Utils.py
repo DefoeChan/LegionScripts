@@ -14,6 +14,7 @@ from _Data.Data_Config import (
     petHealThresholdPct, petHealCooldownSec, petCureCooldownSec, petFeedIntervalSec
 )
 from _Data.Data_Minable import rareMiningGemIDs
+from _Data.Data_Mobiles import ANIMAL_BODY_IDS, ANIMAL_NAME_KEYWORDS
 
 # Item ID for a Runebook (0x22C5) — used by FindAllRunebooksInBackpack() and the recall helpers.
 runebookItemID = 0x22C5
@@ -1028,6 +1029,36 @@ def GetNormalizedNotoriety(mobile):
         return s
 
 
+def IsAllyMobile(mobile):
+        """True when `mobile` has ally notoriety (guildmate / friend / green).
+        Dynamic ally detection - the same test Training.py's Veterinary stage
+        uses - so roles never need hardcoded serials or guild-name lists.
+        NOTE: reads each mobile's Notoriety property directly; the client's
+        isFriend list filter is NOT used (observed empty for Ally pets)."""
+        if not mobile:
+            return False
+        try:
+            return GetNormalizedNotoriety(mobile) in ("ally", "2", "green")
+        except Exception:
+            return False
+
+
+def IsPetMobile(mobile):
+        """True when `mobile` looks like a pet / animal: UO pet naming convention
+        ('tamed' / 'a pet' / '(tamed)') OR an animal graphic OR an animal name
+        keyword (rename-proof data from Training.py's Animal Lore / Veterinary
+        stages). Humanoid player characters never match, so ally CHARACTERS are
+        excluded from pet scans by the same test."""
+        if not mobile:
+            return False
+        name = str(getattr(mobile, "Name", "") or "").strip().lower()
+        if name and ("tamed" in name or "a pet" in name):
+            return True
+        if getattr(mobile, "Graphic", None) in ANIMAL_BODY_IDS:
+            return True
+        return bool(name) and any(k in name for k in ANIMAL_NAME_KEYWORDS)
+
+
 # ------------------------------------------------------------------ #
 #  Protected targets -- never attack these, even if they swing at you.
 #  Layers (all cheap, checked on every target scan):
@@ -1384,6 +1415,8 @@ def HandleHealing():
 # ---------------------------------------------------------------------------
 _PET_SERIAL = None
 _PET_NAME = ""
+_PET_LAST_POS = None    # (x, y, z) last position the client had the pet in sight
+_PET_LAST_SEEN = 0.0    # time.time() of that sighting
 
 
 def RememberPet(scan_distance=50):
@@ -1397,7 +1430,7 @@ def RememberPet(scan_distance=50):
     the character has fewer than 4 pet slots.
     Returns the remembered serial, or None.
     """
-    global _PET_SERIAL, _PET_NAME
+    global _PET_SERIAL, _PET_NAME, _PET_LAST_POS, _PET_LAST_SEEN
     try:
         if int(API.Player.FollowersMax) < 4:
             api.SysMsg("Pet Feed: disabled (pet slots < 4).", 117)
@@ -1429,6 +1462,7 @@ def RememberPet(scan_distance=50):
     candidates = [m for m in mobiles if _is_pet(m) and getattr(m, "Serial", None) != pserial]
     if not candidates:
         _PET_SERIAL, _PET_NAME = None, ""
+        _PET_LAST_POS, _PET_LAST_SEEN = None, 0.0
         # Diagnostic: show what the scan DID see, so a missed pet (odd name,
         # out of range, client list not filled yet) can be told apart from a
         # naming-convention mismatch.
@@ -1444,6 +1478,11 @@ def RememberPet(scan_distance=50):
     best = min(candidates, key=lambda m: getattr(m, "Distance", 99))
     _PET_SERIAL = getattr(best, "Serial", None)
     _PET_NAME = str(getattr(best, "Name", "")).strip()
+    try:
+        _PET_LAST_POS = (int(best.X), int(best.Y), getattr(best, "Z", None))
+        _PET_LAST_SEEN = time.time()
+    except Exception:
+        _PET_LAST_POS, _PET_LAST_SEEN = None, 0.0
     api.SysMsg(f"Pet remembered: {_PET_NAME} [0x{_PET_SERIAL:08X}] - feeding armed.", 117)
     return _PET_SERIAL
 
@@ -1489,14 +1528,39 @@ def GetCachedPet():
     """
     Live mobile object for the pet remembered at start-up, fetched by serial
     (API.FindMobile) - no mobile list scan. None if no pet was remembered or
-    the client currently has no sight of it.
+    the client currently has no sight of it. While the pet IS in sight its
+    position is recorded (see GetPetLastKnown) so roles can still pathfind
+    toward it after it slips out of the client's sight (stuck in another room).
     """
     if not _PET_SERIAL:
         return None
     try:
-        return API.FindMobile(_PET_SERIAL)
+        pet = API.FindMobile(_PET_SERIAL)
     except Exception:
         return None
+    if pet is not None:
+        global _PET_LAST_POS, _PET_LAST_SEEN
+        try:
+            _PET_LAST_POS = (int(pet.X), int(pet.Y), getattr(pet, "Z", None))
+            _PET_LAST_SEEN = time.time()
+        except Exception:
+            pass
+    return pet
+
+
+def GetPetLastKnown(max_age_sec=300.0):
+    """
+    Last known pet position as (x, y, z, age_sec), or None when the pet was
+    never seen or the sighting is older than max_age_sec. Used to pathfind
+    toward a pet the client currently has NO sight of (FindMobile -> None),
+    e.g. one stuck in another room while we rail-walk past it.
+    """
+    if not _PET_LAST_POS:
+        return None
+    age = time.time() - _PET_LAST_SEEN
+    if age > max_age_sec:
+        return None
+    return (_PET_LAST_POS[0], _PET_LAST_POS[1], _PET_LAST_POS[2], age)
 
 
 def GetPetBodyguard():

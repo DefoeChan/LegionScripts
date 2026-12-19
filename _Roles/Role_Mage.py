@@ -36,6 +36,9 @@ class Role_Mage(RoleBase):
 
     # Minimum seconds a target is held before re-evaluation (anti flip-flop)
     TARGET_HOLD_MIN_SEC = 4.0
+    # Tiles the mage closes to / holds while casting. Roles can shorten it
+    # (e.g. the Tamer holds at 9 to stay out of anything's reach).
+    spell_range = MAGE_SPELL_RANGE
 
     def __init__(self, api):
         super().__init__(api)
@@ -329,10 +332,10 @@ class Role_Mage(RoleBase):
             return
 
         # 1. Back off immediately if any aggressive mob gets too close (<= 5 tiles).
-        #    Pet-tank roles (kites_enemies = False, see Role_Tamer) skip the kite:
-        #    they stay beside their pet and let it take the hits instead.
+        #    A role can opt out of kiting by setting kites_enemies = False
+        #    (none currently do).
         if self.kites_enemies:
-            is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_SPELL_RANGE)
+            is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=self.spell_range)
         else:
             is_retreating = False
 
@@ -344,7 +347,7 @@ class Role_Mage(RoleBase):
         if is_retreating and any(m.Distance <= 3 for m in mobs):
             return
 
-        inRangeMobs = [m for m in mobs if m.Distance <= 10]
+        inRangeMobs = [m for m in mobs if m.Distance <= self.spell_range]
         now0 = time.time()
 
         # Target stickiness: hold the current target for TARGET_HOLD_MIN_SEC while
@@ -378,7 +381,7 @@ class Role_Mage(RoleBase):
             self.lastTargetSerial = targetToAttack.Serial
             self.chaseStartTime = now0
         else:
-            if targetToAttack.Distance > 10:
+            if targetToAttack.Distance > self.spell_range:
                 if now0 - self.chaseStartTime > 10.0:
                     Utils.tempIgnore[targetToAttack.Serial] = now0 + 15.0
                     self.lastTargetSerial = 0
@@ -412,8 +415,8 @@ class Role_Mage(RoleBase):
         # 4. Always Honor the target first if it is at full health
         Utils.TryHonorFullHealthTarget(targetToAttack)
 
-        # 5. Move closer ONLY if target is beyond spell range (> 10 tiles)
-        if targetToAttack.Distance > MAGE_SPELL_RANGE:
+        # 5. Move closer ONLY if target is beyond spell range (self.spell_range)
+        if targetToAttack.Distance > self.spell_range:
             Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
