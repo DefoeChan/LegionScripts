@@ -834,10 +834,10 @@ def RunToTile(x, y, z=None, exact=False, use_walk=False):
                     api.Walk(baseDir)
 
 
-def KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST):
+def KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST, step_out=5):
         """
         Kites away when any aggressive mob gets within <= min_safe_dist tiles.
-        Picks an escape destination 5 tiles away that maximizes distance from all nearby enemies
+        Picks an escape destination step_out tiles away that maximizes distance from all nearby enemies
         while keeping the primary target within casting range. Returns True if moving/retreating.
         """
         close_threats = [m for m in mobs if m.Distance <= min_safe_dist]
@@ -858,14 +858,13 @@ def KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_M
             repel_x += dx * weight
             repel_y += dy * weight
     
-        # Evaluate 8 candidate retreat directions (5 tiles out) and pick the safest tile
+        # Evaluate 8 candidate retreat directions (step_out tiles out) and pick the safest tile
         directions = [
             (1, 0), (-1, 0), (0, 1), (0, -1),
             (1, 1), (1, -1), (-1, 1), (-1, -1)
         ]
         best_dest = None
         best_score = -999999.0
-        step_out = 5
     
         for dir_x, dir_y in directions:
             cand_x = px + (dir_x * step_out)

@@ -468,6 +468,34 @@ class Role_Tamer(Role_Mage):
         except Exception:
             return 999.0
 
+    def _HoldForPetCare(self):
+        """
+        Tamer exception to the combat back-off (the shared Mage combat loop
+        checks this before kiting): when we have Veterinary (> 30), we are not
+        hurt ourselves, and we are tending / bandaging our pet, we hold beside
+        the pet instead of backing off. The care mode's AutoFollow keeps us
+        attached to it (continue following the pet); running away mid-bandage
+        strands the pet and drags the fight elsewhere, which is more dangerous
+        than holding.
+        """
+        if Utils.GetSkill('Veterinary') <= 30.0:
+            return False
+        try:
+            hits = getattr(self.api.Player, "Hits", 0) or 0
+            hits_max = getattr(self.api.Player, "HitsMax", 0) or 0
+        except Exception:
+            return False
+        if hits_max <= 0 or hits < hits_max * 0.70:
+            return False    # hurt - self-heal first; normal back-off rules apply
+        # Tending / bandaging the pet: care mode active this tick, or the pet
+        # is still below the bandage threshold (mid-care-cycle even if this
+        # tick's care check did not engage).
+        if self._careSerial or self._careFollowing:
+            return True
+        pet = Utils.GetCachedPet()
+        frac = self._HpFrac(pet) if pet is not None else None
+        return frac is not None and frac < self.PET_BANDAGE_HP_PCT
+
     def HandleCareMode(self):
         """
         Continuous healing mode, checked every tick before combat / rail:

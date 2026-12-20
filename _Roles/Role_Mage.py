@@ -3,11 +3,17 @@ from collections import deque
 
 from _Roles.Role_Base import RoleBase
 from _Roles.Role_RailWalker import Role_RailWalker
-from _Data.Data_Config import MAGE_MIN_SAFE_DIST
 
 # ML-era magery spells reach 10 tiles. Engage from there instead of closing in
 # to MAGE_MAX_CAST_DIST (8); ArcherTamer keeps its own hold distance.
 MAGE_SPELL_RANGE = 10
+
+# Mage-combat back-off rule: ONLY step back when an enemy is DIRECTLY next to
+# us (adjacent tile), and only 3 tiles. Backing off from MAGE_MIN_SAFE_DIST (5)
+# was more dangerous than holding ground - it ran the mage away from its pet /
+# into unknown terrain. ArcherTamer keeps its own wider kite settings.
+MAGE_BACKOFF_TRIGGER_DIST = 1   # Chebyshev tiles; 1 = directly adjacent (m.Distance <= 1)
+MAGE_BACKOFF_STEP = 3           # tiles stepped back when we do back off
 from _Data.Data_Items import instruments
 import _Utils.Utils as Utils
 
@@ -17,8 +23,9 @@ class Role_Mage(RoleBase):
     Ranged Mage:
     - Kites enemies (never uses WarMode / API.Attack(), so the client never
       rushes into melee range).
-    - Backs off whenever an aggressive mob gets within MAGE_MIN_SAFE_DIST tiles
-      and holds at MAGE_SPELL_RANGE (10) to cast Honor, debuffs and offensive
+    - Backs off ONLY when an aggressive mob is directly next to us (adjacent
+      tile), with a short 3-tile step-back (MAGE_BACKOFF_* constants), and
+      holds at MAGE_SPELL_RANGE (10) to cast Honor, debuffs and offensive
       spells safely from range.
     - Walks the facet rail whenever no hostile mobs are around (delegated to
       Role_RailWalker, same as the Knight).
@@ -30,8 +37,9 @@ class Role_Mage(RoleBase):
     # Flipped to True by Role_DiscordMage
     is_discord_mage = False
 
-    # Flipped to False by roles that tank beside a pet instead of kiting (Tamer):
-    # they never back off from enemies, they hold near their pet and cast from there.
+    # Roles can opt out of kiting entirely (kites_enemies = False), or suppress
+    # the back-off per tick via _HoldForPetCare() - the Tamer holds beside its
+    # pet while bandaging an injured pet instead of backing off.
     kites_enemies = True
 
     # Minimum seconds a target is held before re-evaluation (anti flip-flop)
@@ -312,6 +320,15 @@ class Role_Mage(RoleBase):
             Utils.RunToTile(cx, cy)
         return True
 
+    def _HoldForPetCare(self):
+        """
+        Per-tick exception to the combat back-off (checked by HandleMageCombat
+        before kiting): True = hold position instead of backing off. The base
+        Mage never holds (no pet-care mode); the Tamer overrides this to hold
+        beside its pet while bandaging an injured pet (vet > 30, not hurt).
+        """
+        return False
+
     # ------------------------------------------------------------------ #
     #  Ranged Combat
     # ------------------------------------------------------------------ #
@@ -319,7 +336,8 @@ class Role_Mage(RoleBase):
         """
         Ranged Mage / Discord Mage combat:
         - Never uses WarMode / API.Attack() so the client never rushes into melee range.
-        - Backs off (kites) whenever any aggressive enemy gets within <= 5 tiles.
+        - Backs off ONLY when an enemy is directly next to us (adjacent tile),
+          with a short 3-tile step-back (MAGE_BACKOFF_TRIGGER_DIST / MAGE_BACKOFF_STEP).
         - Holds at 6-10 tiles to cast Honor, debuffs, and offensive spells safely from range.
         - Loots queued corpses only once the area is clear (see _HandleCorpseLooting).
         """
@@ -331,11 +349,19 @@ class Role_Mage(RoleBase):
         if not mobs:
             return
 
-        # 1. Back off immediately if any aggressive mob gets too close (<= 5 tiles).
-        #    A role can opt out of kiting by setting kites_enemies = False
-        #    (none currently do).
-        if self.kites_enemies:
-            is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=self.spell_range)
+        # 1. Back off ONLY when a mob is directly next to us (adjacent tile),
+        #    with a short 3-tile step-back - backing off from further away was
+        #    more dangerous than holding ground (ran us off the pet / into
+        #    unknown terrain). A role can opt out of kiting entirely with
+        #    kites_enemies = False, or suppress the back-off per tick via
+        #    _HoldForPetCare() (the Tamer holds beside the pet while bandaging it).
+        if self.kites_enemies and not self._HoldForPetCare():
+            is_retreating = Utils.KiteFromEnemies(
+                mobs,
+                min_safe_dist=MAGE_BACKOFF_TRIGGER_DIST,
+                max_cast_dist=self.spell_range,
+                step_out=MAGE_BACKOFF_STEP,
+            )
         else:
             is_retreating = False
 
