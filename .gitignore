@@ -5,3 +5,8 @@ __pycache__/
 LegionScripts.csproj
 _ScriptContext.cs
 _Data/friends.json
+
+# Runtime data - local only
+Logs/
+Remote/registry/
+*.bak-*

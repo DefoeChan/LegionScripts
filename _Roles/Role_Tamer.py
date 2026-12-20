@@ -2,7 +2,7 @@ import time
 
 from _Roles.Role_Mage import Role_Mage
 import _Utils.Utils as Utils
-from _Data.Data_Items import bandageItemID
+from _Data.Data_Items import bandageItemID, FACETS
 
 
 class Role_Tamer(Role_Mage):
@@ -37,6 +37,17 @@ class Role_Tamer(Role_Mage):
         self._petAggroHoldSerial = 0  # target whose first spell was already held
         self._petAttackSerial = 0     # target the guard-mode pet was already sent at
         self._leashChasing = False    # mid-chase: keep going until the pet is beside us
+        # Door-aware leash-chase state (see ReturnToPetIfFar / _LeashChaseStep)
+        self._chaseStart = 0.0          # time.time() when the current chase began
+        self._chaseLastPos = None       # last tick's player position (stall watch)
+        self._chaseStallSince = 0.0     # when the current no-movement streak began
+        self._chaseLastDest = None      # (x, y) we last issued pathfinding for
+        self._chaseLastPathAt = 0.0     # when we last (re)issued pathfinding
+        self._chaseDoorTries = 0        # door opens attempted in this chase episode
+        self._chaseLastDoorAt = 0.0     # cooldown anchor between door attempts
+        self._chaseBackoffUntil = 0.0   # backing off (moving away) until this time
+        self._chaseBackoffDir = ""      # compass direction of the current back-off
+        self._leashPausedUntil = 0.0    # leash give-up cooldown: no chasing until then
         self._careSerial = 0          # mobile we're currently caring for (follow/bandage)
         self._careFollowing = False   # True while AutoFollow is active on the care target
 
@@ -114,20 +125,48 @@ class Role_Tamer(Role_Mage):
     PET_LEASH_DIST = 10.0   # tiles - beyond this from the pet we start chasing it
     PET_ARRIVE_DIST = 2.0   # tiles - once chasing, keep pathfinding until right next to it
 
+    # Door-aware chase. The old chase re-ran Utils.RunToTile toward the pet's
+    # tile; when a closed door blocked the route the client pathfinder failed
+    # and RunToTile fell through to its directional-run fallback, which
+    # sprinted us into the wall on the wrong side (the "Opening door..." spam
+    # next to a carve loop). The chase now owns its own movement: entity/tile
+    # pathfinding ONLY - a no-route or stalled result goes to recovery
+    # (open the blocking door -> back off -> eventually give up), never to
+    # directional running at a wall.
+    LEASH_STALL_SEC = 3.0        # s of no player movement while chasing -> intervene
+    LEASH_REPATH_SEC = 0.8       # s between pathfind re-issues (same cadence as RunToTile)
+    LEASH_DOOR_SCAN_DIST = 5     # tiles - scan radius for a blocking door
+    LEASH_DOOR_MAX_TRIES = 2     # door opens per chase episode before backing off for good
+    LEASH_DOOR_COOLDOWN = 2.5    # s between two door UseObject calls
+    LEASH_BACKOFF_SEC = 1.2      # s of backing away after a failed door attempt
+    LEASH_GIVEUP_SEC = 40.0      # chase this long without arriving -> pause the leash
+    LEASH_PAUSED_SEC = 30.0      # s the leash stays off after giving up, then retries
+
     def ReturnToPetIfFar(self):
         """
         Pet leash: tamed pets follow us, but a stuck pet (or one busy fighting
         somewhere else) does not - and then rail walking drags us away and
         leaves it behind. Once the pet is more than PET_LEASH_DIST tiles away
-        we pathfind to it and KEEP going until it is right next to us
-        (PET_ARRIVE_DIST) - not just until 10 tiles. Works even when the
-        client has lost sight of the pet (another room / z-level): we fall
-        back to its last known position (Utils.GetPetLastKnown); if we reach
-        that spot and the pet is still unseen we stop chasing and wait for it
-        to come back into view. Returns True while repositioning (the caller
-        then skips meditation / rail walking for this tick).
+        we chase it and KEEP going until it is right next to us
+        (PET_ARRIVE_DIST) - not just until 10 tiles.
+
+        The chase is door-aware (see the LEASH_* constants above): it paths to
+        the LIVE pet (PathfindEntity) while the client can see it and to its
+        last known position (Utils.GetPetLastKnown) while it cannot; if we
+        stall (closed door / unreachable spot) it opens a nearby door, backs
+        off and retries, and after LEASH_GIVEUP_SEC without success it pauses
+        the leash entirely so rail walking / meditation continue instead of
+        grinding against a wall forever. Returns True while repositioning
+        (the caller then skips meditation / rail walking for this tick).
         """
-        px, py = int(self.api.Player.X), int(self.api.Player.Y)
+        now = time.time()
+        if now < self._leashPausedUntil:
+            return False
+        try:
+            px, py = int(self.api.Player.X), int(self.api.Player.Y)
+        except Exception:
+            return False
+
         pet = Utils.GetCachedPet()
         if pet is not None:
             # Pet in client sight - chase its live position
@@ -140,28 +179,206 @@ class Role_Tamer(Role_Mage):
             except Exception:
                 return False
             if dist <= self.PET_ARRIVE_DIST:
-                self._leashChasing = False
+                self._ResetLeashChase()
                 return False
             if not self._leashChasing and dist <= self.PET_LEASH_DIST:
                 return False   # close enough - no jitter-chasing
+        else:
+            # Pet NOT in client sight (stuck in another room etc.) - chase its
+            # last known position so we don't rail-walk past and lose it for good
+            last = Utils.GetPetLastKnown()
+            if last is None:
+                self._ResetLeashChase()
+                return False
+            x, y, z, _age = last
+            if Utils.Distance(px, py, x, y) <= self.PET_ARRIVE_DIST + 1.0:
+                # At the last known spot and the pet is still unseen - stop and wait
+                self._ResetLeashChase()
+                return False
+
+        # Begin / continue the chase
+        if not self._leashChasing:
             self._leashChasing = True
-            Utils.RunToTile(x, y, z, exact=True)
+            self._chaseStart = now
+        if now - self._chaseStart > self.LEASH_GIVEUP_SEC:
+            # Unreachable (locked room, wrong Z-level, ...): stop grinding and
+            # let the role work again; retry once the pause expires (state was
+            # reset, so door tries and all timers start fresh).
+            self._leashPausedUntil = now + self.LEASH_PAUSED_SEC
+            self._ResetLeashChase()
+            self.api.SysMsg("Tamer: can't reach my pet - pausing the leash chase, will retry shortly.", 33)
+            return False
+        return self._LeashChaseStep(px, py, x, y, z, pet, now)
+
+    def _LeashChaseStep(self, px, py, tx, ty, tz, pet, now):
+        """One tick of leash-chase movement. Always returns True (still repositioning)."""
+        # 1) Backing off after a failed door attempt: keep moving away, no pathing.
+        if now < self._chaseBackoffUntil:
+            if self._chaseBackoffDir:
+                self._LeashMove(self._chaseBackoffDir)
             return True
 
-        # Pet NOT in client sight (stuck in another room etc.) - pathfind toward
-        # its last known position so we don't rail-walk past and lose it for good
-        last = Utils.GetPetLastKnown()
-        if last is None:
-            self._leashChasing = False
-            return False
-        x, y, z, _age = last
-        if Utils.Distance(px, py, x, y) <= self.PET_ARRIVE_DIST + 1.0:
-            # At the last known spot and the pet is still unseen - stop and wait
-            self._leashChasing = False
-            return False
-        self._leashChasing = True
-        Utils.RunToTile(x, y, z, exact=True)
+        # 2) Stall watch: no player movement for LEASH_STALL_SEC -> intervene.
+        cur = (px, py)
+        if self._chaseLastPos == cur:
+            if self._chaseStallSince == 0.0:
+                self._chaseStallSince = now
+            elif now - self._chaseStallSince >= self.LEASH_STALL_SEC:
+                return self._LeashStallIntervene(px, py, tx, ty, now)
+        else:
+            self._chaseLastPos = cur
+            self._chaseStallSince = 0.0
+
+        # 3) Normal chase movement: (re)issue client pathfinding when idle, the
+        #    target tile changed, or the repath interval elapsed.
+        active = False
+        try:
+            active = bool(self.api.Pathfinding())
+        except Exception:
+            active = False
+        dest_changed = (tx, ty) != self._chaseLastDest
+        due = now - self._chaseLastPathAt >= self.LEASH_REPATH_SEC
+        if active and not dest_changed and not due:
+            return True   # client pathfinder is already working on this target
+        if not self._IssuePetPath(pet, tx, ty, tz):
+            # No route at all (door closed / unreachable): recover immediately
+            # instead of standing still or running at the wall.
+            return self._LeashStallIntervene(px, py, tx, ty, now)
+        self._chaseLastDest = (tx, ty)
+        self._chaseLastPathAt = now
         return True
+
+    def _IssuePetPath(self, pet, tx, ty, tz):
+        """
+        (Re)issue client pathfinding toward the pet: entity-first while it is
+        in sight, tile-form otherwise. Returns True when a route was found.
+
+        PathfindEntity's doc example passes the mobile object while its type
+        hint says serial - try the object first, fall back to the serial, then
+        to plain tile pathfinding (which also covers the pet-unseen branch).
+        """
+        if pet is not None:
+            serial = 0
+            try:
+                serial = int(getattr(pet, "Serial", 0) or 0)
+            except Exception:
+                serial = 0
+            args = (pet, serial) if serial else (pet,)
+            for arg in args:
+                try:
+                    return bool(self.api.PathfindEntity(arg))
+                except Exception:
+                    continue
+        try:
+            if tz is not None:
+                return bool(self.api.Pathfind(tx, ty, tz))
+            return bool(self.api.Pathfind(tx, ty))
+        except Exception:
+            return False
+
+    def _LeashStallIntervene(self, px, py, tx, ty, now):
+        """Stuck while chasing: cancel the stuck pathing, try a door, else back off."""
+        try:
+            if self.api.Pathfinding():
+                self.api.CancelPathfinding()
+        except Exception:
+            pass
+        self._chaseStallSince = 0.0
+        self._chaseLastPos = None
+        self._chaseLastDest = None
+
+        # Try to open a nearby door first - a closed door is the usual reason a
+        # route to a visible pet fails. Best effort: doors are items carrying
+        # IsDoor item data; a locked door simply won't open and we back off.
+        if (self._chaseDoorTries < self.LEASH_DOOR_MAX_TRIES
+                and now - self._chaseLastDoorAt >= self.LEASH_DOOR_COOLDOWN):
+            door_serial = self._FindNearbyDoor(px, py)
+            if door_serial:
+                self._chaseDoorTries += 1
+                self._chaseLastDoorAt = now
+                try:
+                    self.api.UseObject(door_serial)
+                    self.api.SysMsg("Tamer: opening a nearby door to reach my pet.", 33)
+                except Exception:
+                    pass
+                return True
+
+        # No door to open (or tries exhausted): back away from the target for a
+        # moment, then the chase resumes and paths again from a new angle. This
+        # is the "never hammer the wall" behavior.
+        self._chaseBackoffUntil = now + self.LEASH_BACKOFF_SEC
+        self._chaseBackoffDir = self._AwayDirFrom(px, py, tx, ty)
+        self._LeashMove(self._chaseBackoffDir)
+        return True
+
+    def _FindNearbyDoor(self, px, py):
+        """Serial of the closest unopened door item within LEASH_DOOR_SCAN_DIST, else None."""
+        try:
+            items = self.api.GetItemsOnGround(self.LEASH_DOOR_SCAN_DIST) or []
+        except Exception:
+            return None
+        best_serial = 0
+        best_dist = 999.0
+        for it in items:
+            try:
+                if getattr(it, "Opened", False):
+                    continue
+                data = it.GetItemData()
+                if data is None or not getattr(data, "IsDoor", False):
+                    continue
+                d = Utils.Distance(px, py, int(it.X), int(it.Y))
+                if d < best_dist:
+                    best_dist = d
+                    best_serial = int(getattr(it, "Serial", 0) or 0)
+            except Exception:
+                continue
+        return best_serial or None
+
+    def _AwayDirFrom(self, px, py, tx, ty):
+        """Compass direction that moves AWAY from (tx, ty) - used for backing off."""
+        adx, ady = px - tx, py - ty
+        if adx == 0 and ady == 0:
+            return "North"
+        if abs(adx) >= 2 and abs(ady) >= 2:
+            if adx > 0 and ady > 0:
+                return "Southeast"
+            if adx > 0 and ady < 0:
+                return "Northeast"
+            if adx < 0 and ady > 0:
+                return "Southwest"
+            return "Northwest"
+        if adx > 0:
+            return "East"
+        if adx < 0:
+            return "West"
+        if ady > 0:
+            return "South"
+        return "North"
+
+    def _LeashMove(self, direction):
+        """Directional step for the back-off (Run - or Walk on Felucca, per project rules)."""
+        try:
+            if FACETS.get(self.api.GetMap(), "") == "Felucca":
+                self.api.Walk(direction)
+            elif hasattr(self.api, "Run"):
+                self.api.Run(direction)
+            else:
+                self.api.Walk(direction)
+        except Exception:
+            pass
+
+    def _ResetLeashChase(self):
+        """Clear all chase state (arrived, given up, or pet gone out of memory)."""
+        self._leashChasing = False
+        self._chaseStart = 0.0
+        self._chaseLastPos = None
+        self._chaseStallSince = 0.0
+        self._chaseLastDest = None
+        self._chaseLastPathAt = 0.0
+        self._chaseDoorTries = 0
+        self._chaseLastDoorAt = 0.0
+        self._chaseBackoffUntil = 0.0
+        self._chaseBackoffDir = ""
 
     # ------------------------------------------------------------------ #
     #  Pet engagement: send the guard-mode pet in, then hold our first spell

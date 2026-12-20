@@ -42,6 +42,7 @@ PF_AVOID_RETRY_SEC = 5.0 # seconds of direct running before re-trying the client
 pfLastMovePos = None     # last position seen while using the client pathfinder (stall detect)
 pfLastMoveTime = 0.0     # wall-clock time we last moved (stall detect)
 PF_STALL_SEC = 4.0       # seconds of "pathfinding" with no movement before direct running
+PF_REISSUE_SPACING_SEC = 1.0  # min seconds between client Pathfind commands (anti-spam gate)
 honoredTargets = {}
 discordedTargets = {}  # Discordance/Peacemaking debuff tracker: {serial: expiry_timestamp}
 
@@ -659,6 +660,21 @@ def HasWeaponSkillAbove30():
         return False
 
 
+def _pf_msg(text, hue=48):
+        """Best-effort in-game SysMsg for pathfind diagnostics (reissue/fail tracking)."""
+        try:
+            _fn = getattr(api, "SysMsg", None)
+            if not callable(_fn):
+                try:
+                    _fn = getattr(API, "SysMsg", None)
+                except Exception:
+                    _fn = None
+            if callable(_fn):
+                _fn(text, hue)
+        except Exception:
+            pass
+
+
 def RunToTile(x, y, z=None, exact=False, use_walk=False):
         global stuckPosCounter, lastStepPos, lastPathfindDest, pfAvoidDest, pfAvoidUntil, pfLastMovePos, pfLastMoveTime
         currentPos = (api.Player.X, api.Player.Y)
@@ -703,13 +719,23 @@ def RunToTile(x, y, z=None, exact=False, use_walk=False):
 
             avoiding = (pfAvoidDest == dest and time.time() < pfAvoidUntil)
             trust_client = False
+            _pf_wait = False
 
             if not avoiding:
-                # (Re)issue the client pathfinder when starting a fresh leg, when the
-                # destination changed, or on a periodic refresh. Pathfind RETURNS whether
-                # it found a route -- that return value is exactly what we used to ignore,
-                # and ignoring it is what left the character frozen at unreachable tiles.
-                if not already_active or lastPathfindDest != dest or CheckTimer('pathfindTimer'):
+                # (Re)issue the client pathfinder when the client is idle or the
+                # destination changed -- but never more often than PF_REISSUE_SPACING_SEC.
+                # The old code re-issued every tick with no spacing, which spammed the
+                # pathfinder and kept resetting stall/arrival logic. Pathfind RETURNS
+                # whether it found a route; that value decides whether we trust it.
+                if (not already_active or lastPathfindDest != dest) and CheckTimer('pathfindTimer'):
+                    # DIAGNOSTIC: classify WHY we are (re)issuing the pathfinder so the
+                    # reissue cadence behind the walk-back-and-forth is visible in-game.
+                    if lastPathfindDest != dest:
+                        _pf_why = "NEW-DEST"
+                    elif not already_active:
+                        _pf_why = "retry-idle"
+                    else:
+                        _pf_why = "PERIODIC-RE-ISSUE"
                     ok = False
                     try:
                         ok = bool(api.Pathfind(x, y, z) if z is not None else api.Pathfind(x, y))
@@ -721,7 +747,8 @@ def RunToTile(x, y, z=None, exact=False, use_walk=False):
                     except Exception:
                         ok = False
                     lastPathfindDest = dest
-                    SetTimer('pathfindTimer', 0.85)
+                    SetTimer('pathfindTimer', PF_REISSUE_SPACING_SEC)
+                    _pf_msg(f"[PF] issue ->({x},{y}) [{_pf_why}] -> {'OK' if ok else 'NO-ROUTE'}", 48 if ok else 33)
                     if not ok:
                         if z is None:
                             # No route to this destination (out of range / blocked): the
@@ -729,16 +756,15 @@ def RunToTile(x, y, z=None, exact=False, use_walk=False):
                             # the tile instead, and retry the pathfinder after a cooldown.
                             pfAvoidDest = dest
                             pfAvoidUntil = time.time() + PF_AVOID_RETRY_SEC
-                            try:
-                                _sm = getattr(API, "SysMsg", None) or getattr(api, "SysMsg", None)
-                                if callable(_sm):
-                                    _sm(f"Pathfinder: no route to ({x},{y}); running directly.", 33)
-                            except Exception:
-                                pass
+                            _pf_msg(f"[PF] FAIL ->({x},{y}): NO ROUTE; running DIRECTIONALLY toward it, retry path in {PF_AVOID_RETRY_SEC:.0f}s", 33)
                     else:
                         trust_client = True
                 else:
                     trust_client = already_active
+                    if not already_active:
+                        # Pathfinder dropped + re-issue throttled: hold position and wait
+                        # for the next re-issue instead of sprinting into the blocker.
+                        _pf_wait = True
 
             # Stalled? Client claims to be pathfinding but we haven't moved in a while.
             if trust_client and stalled:
@@ -746,9 +772,13 @@ def RunToTile(x, y, z=None, exact=False, use_walk=False):
                 if z is None:
                     pfAvoidDest = dest
                     pfAvoidUntil = time.time() + PF_AVOID_RETRY_SEC
+                    _pf_msg(f"[PF] STALL ->({x},{y}): no movement for {PF_STALL_SEC:.0f}s; abandoning client path, running DIRECTIONALLY", 33)
 
             if trust_client:
                 return  # client pathfinder is moving us; nothing more to do this tick
+
+            if _pf_wait:
+                return  # dropped + throttled: hold position, let the next re-issue retry
 
             # Not trusting the client (no route / in cooldown / stalled): stop it from
             # holding the character, then fall through to directional running below.

@@ -58,6 +58,7 @@ class Role_RailWalker(RoleBase):
     ARRIVE_RADIUS_EXACT = 0    # other facets: must stand on the exact WP tile
     ARRIVE_RADIUS_FELUCCA = 1  # Felucca only: 3x3 around the WP is fine (Chebyshev)
     WP_TIMEOUT_TICKS = 75      # ~15s WITHOUT progress; skip a waypoint only when stuck this long
+    RAIL_TELEPORT_JUMP_TILES = 100  # one-tick position jump beyond this = recall/gate teleport (drop stale rail)
     LOOP_RAIL = False      # True = restart the rail from WP#0 when it ends; False = stop
 
     def __init__(self, api, owner=None):
@@ -83,6 +84,7 @@ class Role_RailWalker(RoleBase):
         self._wp_target = None      # (tx, ty) we are currently walking to
         self._wp_last_dist = None   # distance to that target last tick (progress check)
         self.deploy_rune_index = 0  # use-count for the rotating "Hunting ..." deploy spot (Unload action)
+        self._last_seen_pos = None  # player (X,Y) last tick -- teleport / area-change detection
 
     # ------------------------------------------------------------------ #
     #  Lifecycle
@@ -106,6 +108,7 @@ class Role_RailWalker(RoleBase):
 
     def _on_facet_change(self, map_val):
         self.facet_name = FACETS.get(map_val, "unknown")
+        self._last_seen_pos = None   # new facet -> restart position tracking (coords not comparable across facets)
         # A facet change voids any in-progress rail.
         self.active_area = ""
         self.active_waypoints = []
@@ -265,6 +268,34 @@ class Role_RailWalker(RoleBase):
         # NOTE: an active rail is NOT dropped when you walk outside its box -- the box
         # only decides where a rail STARTS. Waypoints may lie just outside it (e.g. the
         # final WP past a gate/bridge); we keep walking until the last WP is reached.
+
+        # --- Adapt to area changes (recall / gate / walking into another rail) ---
+        # A rail is normally kept while you walk just outside its box (a waypoint may sit
+        # past a gate). But if the character is MOVED to a different area (recalled/gated)
+        # or walks into another rail's box, the stale rail must be dropped so the walker
+        # adapts to the new area's waypoints instead of pathfinding back across the facet.
+        if self.wp_index != -1 and self.active_area:
+            # (a) Teleport: position jumped an implausible distance within a single tick.
+            if self._last_seen_pos is not None:
+                jump = Utils.Distance(px, py, self._last_seen_pos[0], self._last_seen_pos[1])
+                if jump > self.RAIL_TELEPORT_JUMP_TILES:
+                    self.api.SysMsg(
+                        f"Rail Walker: Jumped ~{jump} tiles (recall/gate); "
+                        f"dropping stale rail [{self.active_area}].",
+                        48
+                    )
+                    self._clear_active_rail()
+            # (b) Now standing inside a DIFFERENT rail's box -> switch to that rail.
+            if self.wp_index != -1:
+                area, wps = self._find_rail_at_position()
+                if wps and area != self.active_area:
+                    self.api.SysMsg(
+                        f"Rail Walker: Now in [{area}] -- switching from [{self.active_area}].",
+                        65
+                    )
+                    self._clear_active_rail()
+
+        self._last_seen_pos = (px, py)
 
         # Pick a rail to walk when we have no active one: only rails whose box contains us.
         # A rail ALWAYS starts at its FIRST waypoint and is walked in order (1 -> 2 -> 3 ...),

@@ -25,22 +25,87 @@ MANUAL_ROLE = None
 
 # --- Orchestrator Logic ---
 
-def Log(msg):
-    """Write to the in-game SysMsg so you can always see what's happening."""
-    timestamp = time.strftime("%H:%M:%S")
-    line = f"[{timestamp}] {msg}"
+# --- File logging (multi-instance safe) ---
+# TazUO has no stdout, and SysMsg is invisible when the client is minimized.
+# With several clients on one machine we never share a file: each process writes
+# to Logs/autobot_<character>_<YYYYMMDD>.log, so instances can't interleave or
+# corrupt each other. Daily filenames rotate; old files are pruned on start.
+LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Logs")
+LOG_ERROR_RATE_SEC = 60.0
+_LOG_ERROR_STATES = {}
+
+def _log_path():
     try:
-        API.SysMsg(line, 117)  # yellow
+        os.makedirs(LOG_DIR, exist_ok=True)
+    except Exception:
+        pass
+    char = ""
+    try:
+        player = getattr(API, "Player", None)
+        if player is not None:
+            char = str(getattr(player, "Name", "") or "")
+    except Exception:
+        pass
+    safe = "".join(c for c in char if c.isalnum() or c in "-_")[:32]
+    if not safe:
+        safe = f"pid{os.getpid()}"
+    return os.path.join(LOG_DIR, f"autobot_{safe}_{time.strftime('%Y%m%d')}.log")
+
+def _log(level, msg):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{level}] {msg}"
+    try:
+        with open(_log_path(), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+    return line
+
+def _prune_logs(days=7):
+    """Delete our own autobot_*.log files older than `days`."""
+    try:
+        if not os.path.isdir(LOG_DIR):
+            return
+        cutoff = time.time() - days * 86400
+        for fn in os.listdir(LOG_DIR):
+            if not (fn.startswith("autobot_") and fn.endswith(".log")):
+                continue
+            path = os.path.join(LOG_DIR, fn)
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    os.remove(path)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+def Log(msg):
+    """File log (always) + in-game SysMsg mirror."""
+    _log("INFO", msg)
+    try:
+        API.SysMsg(msg, 117)  # yellow
     except Exception:
         pass
 
 def LogError(msg):
-    """Log an error with full traceback in-game."""
-    tb = traceback.format_exc()
+    """File log always; SysMsg throttled per error signature (LOG_ERROR_RATE_SEC).
+
+    Without the throttle, one persistent exception prints a full traceback every
+    tick and floods the journal (and the log).
+    """
     try:
-        # Keep the short red headline, then the traceback lines (one SysMsg each)
+        tb = traceback.format_exc()
+    except Exception:
+        tb = ""
+    head = msg.strip().splitlines()[0] if msg and msg.strip() else "error"
+    now = time.time()
+    if now - _LOG_ERROR_STATES.get(head, 0.0) < LOG_ERROR_RATE_SEC:
+        _log("ERROR", f"[suppressed] {head}")
+        return
+    _LOG_ERROR_STATES[head] = now
+    _log("ERROR", msg + ("\n" + tb if tb else ""))
+    try:
         API.SysMsg(f"ERROR: {msg}", 33)  # red
-        for line in tb.strip().splitlines():
+        for line in (tb.strip().splitlines() if tb else []):
             API.SysMsg(line, 33)  # red
     except Exception:
         pass
@@ -158,6 +223,46 @@ def _release_lock():
 
 
 # ==========================================
+# Progress watchdog
+# ==========================================
+# The single-instance lock only proves the loop is alive, not that the role is
+# doing anything. If position/map don't change and nobody is aggro, the role is
+# probably stuck (stuck pathfind, frozen menu, etc.) - flag it in the log.
+# Limitation: this runs between ticks, so it catches roles that return without
+# progress; it cannot interrupt a role stuck inside one infinite loop.
+WATCHDOG_WARN_SEC = 180.0        # 3 min idle -> warning
+WATCHDOG_RESTART_SEC = 900.0     # 15 min idle -> optional re-arm
+WATCHDOG_RESTART = False         # True = call role.on_start() after the above
+WATCHDOG_CHECK_SEC = 30.0        # re-evaluate idle state at most this often
+WATCHDOG_COMBAT_CHECK_SEC = 5.0  # combat polling interval while idle
+
+def _player_pos():
+    player = getattr(API, "Player", None)
+    if player is None:
+        return None
+    return (getattr(player, "X", None), getattr(player, "Y", None), getattr(player, "Z", None))
+
+def _in_combat():
+    try:
+        return len(Utils.GetAggressiveMobs()) > 0
+    except Exception:
+        return False
+
+
+def _ensure_remote_bridge():
+    """Make sure the read-only remote bridge (Remote/RemoteBridge.py) is running
+    in this client so external tools (TazUO-MCP) can inspect the game state.
+    Never fatal: if it fails to start, the bot loop continues unaffected."""
+    try:
+        if API.IsScriptRunning("Remote/RemoteBridge.py"):
+            return
+        API.PlayScript("Remote/RemoteBridge.py")
+        Log("Remote bridge started (Remote/RemoteBridge.py).")
+    except Exception as be:
+        LogError(f"Remote bridge start failed: {be}")
+
+
+# ==========================================
 # Main Bot Execution Loop
 # ==========================================
 
@@ -179,6 +284,9 @@ def main():
         Utils.timers = {}
 
         Log("=== Auto Bot: ON ===")
+
+        # Read-only remote bridge for external inspection (TazUO-MCP).
+        _ensure_remote_bridge()
 
         # Wait for player to be ready
         last_touch = 0.0
@@ -231,13 +339,53 @@ def main():
         Log(f"Role '{role.name}' started. Entering main loop.")
 
         last_map = API.GetMap()
+        last_pos = _player_pos()
+        last_progress = time.time()
+        last_combat_check = 0.0
+        wd_warned = False
         last_touch = time.time()
-        while not API.StopRequested and not API.Player.IsDead:
+        while not API.StopRequested:
             try:
+                player = getattr(API, "Player", None)
+                if player is None:
+                    # Null context: the old while-condition dereferenced this
+                    # outside the per-tick try and would kill the whole script.
+                    Log("Player context lost (None) - waiting for it to return.")
+                    API.Pause(1.0)
+                    continue
+                if player.IsDead:
+                    break
+
                 current_map = API.GetMap()
                 if current_map != last_map:
                     Log(f"Map change: {last_map} -> {current_map}")
                     last_map = current_map
+
+                pos = _player_pos()
+                if pos != last_pos:
+                    last_pos = pos
+                    last_progress = time.time()
+                    wd_warned = False
+                elif time.time() - last_progress >= WATCHDOG_CHECK_SEC:
+                    now = time.time()
+                    if now - last_combat_check >= WATCHDOG_COMBAT_CHECK_SEC:
+                        last_combat_check = now
+                        if _in_combat():
+                            # Fighting = activity; don't flag a tank that stands still.
+                            last_progress = now
+                            wd_warned = False
+                        elif now - last_progress >= WATCHDOG_RESTART_SEC and WATCHDOG_RESTART and not wd_warned:
+                            Log(f"WATCHDOG: no progress for {int(now - last_progress)}s - re-arming role '{role.name}'.")
+                            try:
+                                role.on_start()
+                            except Exception:
+                                LogError("Role re-arm (on_start) failed")
+                            last_progress = now
+                            wd_warned = True
+                        elif now - last_progress >= WATCHDOG_WARN_SEC and not wd_warned:
+                            Log(f"WATCHDOG: no movement/map change for {int(now - last_progress)}s with no aggro (role='{role.name}').")
+                            wd_warned = True
+
                 role.main_loop()
                 try:
                     Utils.FieldCutHides()   # field-cut autoloooted hides for ANY role, every cycle (throttled internally to 3s)

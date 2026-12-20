@@ -23,12 +23,13 @@ class RoleFactory:
             "Knight": Role_Knight,
             "Mage": Role_Mage,
             "Discord Mage": Role_DiscordMage,
-            "Wraith Tamer": Role_Miner,
             "Miner": Role_Miner,
             "Lumberjack": Role_Lumberjack,
             "Blacksmith": Role_Blacksmith,
             "Bowyer": Role_Bowyer,
-            "Treasure Hunter": Role_Miner,
+            # Wraith Tamer / Treasure Hunter are still unimplemented stubs.
+            # Never alias a stub to Role_Miner: the bot would look alive while
+            # mining. Unmapped names fail loudly in Automation.py instead.
             "Cook": Role_Cook,
             "RailWalker": Role_RailWalker
         }
