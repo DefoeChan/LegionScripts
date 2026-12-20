@@ -366,12 +366,23 @@ class Role_RailWalker(RoleBase):
             self._wp_wait += 1         # flat distance == no progress this tick
 
         if self._wp_wait >= self.WP_TIMEOUT_TICKS:
-            self.api.SysMsg(
-                f"Rail Walker: Stuck at WP #{self.wp_index + 1} ({tx},{ty}); skipping.", 33
-            )
-            self.wp_index += 1
+            # Stuck: fall back to the LAST COMPLETED waypoint (the one we actually
+            # reached) and retry the blocked leg from there -- instead of skipping
+            # the unreachable waypoint and walking on. On the rail's FIRST waypoint
+            # there is nothing completed to fall back to, so just retry in place.
+            if self.wp_index > 0:
+                self.api.SysMsg(
+                    f"Rail Walker: Stuck at WP #{self.wp_index + 1} ({tx},{ty}); "
+                    f"falling back to last completed WP #{self.wp_index}.", 33
+                )
+                self.wp_index -= 1
+            else:
+                self.api.SysMsg(
+                    f"Rail Walker: Stuck at WP #1 ({tx},{ty}); retrying.", 33
+                )
             self._wp_wait = 0
             self._wp_target = None
+            self._wp_last_dist = None
 
     # ------------------------------------------------------------------ #
     #  Post-rail actions (the trailing Home / Repeat / Unload keyword)
