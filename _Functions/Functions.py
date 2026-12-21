@@ -367,6 +367,7 @@ def UnloadGoldFromBackpack(bp=None, target_bag_serial=None, max_passes=4):
                 if GetTotalGoldCountInBackpack(bp) == 0:
                         return True
 
+                api.Pause(1.0)  # clear the action-wait window after recall/pathfind
                 api.UseObject(target_bag.Serial)
                 api.Pause(0.8)
 

@@ -439,10 +439,11 @@ class RailWalker(ClassBase):
     def _unload_and_deploy(self):
         """Recall home, unload combat loot, then recall to a dungeon farming spot."""
         bp = Functions.GetBackpack()
-        if not Functions.RecallHomeUsingBook():
-            self.api.SysMsg("Rail Walker: UNLOAD could not recall home; will retry on the next rail.", 33)
-            return
-        Functions.PathfindToHomeCoord(timeout_sec=25.0)
+        if not Functions.AtHomeUnloadSpot():
+            if not Functions.RecallHomeUsingBook():
+                self.api.SysMsg("Rail Walker: UNLOAD could not recall home; will retry on the next rail.", 33)
+                return
+            Functions.PathfindToHomeCoord(timeout_sec=25.0)
         if not Functions.AtHomeUnloadSpot():
             self.api.SysMsg("Rail Walker: NOT on the exact home unload spot - nothing unloaded; will retry next rail.", 33)
             return
