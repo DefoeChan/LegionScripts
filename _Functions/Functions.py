@@ -2935,10 +2935,12 @@ repair_pending_serials = set()   # serials dropped in the repair bag, awaiting r
 
 
 def GetItemDurability(item):
-        """Current durability of an item, parsed from its OPL text ('Durability: N / M').
-        Requests the OPL first (NameAndProps returns name-only until the server
-        replies), waits, re-fetches the item, then parses. Returns None when the
-        OPL has no durability line (item is not durable)."""
+        """Current durability of an item, parsed from its OPL text.
+        TazUO tooltip format is 'Durability 45 / 255' (NO colon - see
+        tazuo.org/wiki/durability-gump). Requests the OPL first
+        (NameAndProps returns name-only until the server replies), waits,
+        re-fetches the item, then parses. Returns None when the OPL has no
+        durability line (item is not durable)."""
         if item is None:
             return None
         serial = getattr(item, "Serial", 0)
@@ -2946,7 +2948,7 @@ def GetItemDurability(item):
             RequestItemOPL(serial)
             api.Pause(0.35)
             item = FindObjectSafe(serial) or item
-        m = re.search(r"Durability:\s*(\d+)\s*/\s*(\d+)",
+        m = re.search(r"Durability:?\s*(\d+)\s*/\s*(\d+)",
                       GetItemFullText(item, preserve_newlines=True))
         return int(m.group(1)) if m else None
 
