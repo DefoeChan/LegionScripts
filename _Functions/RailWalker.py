@@ -453,6 +453,7 @@ class RailWalker(ClassBase):
             Functions.UnloadGoldFromBackpack(bp, Functions.goldBagSerial, max_passes=4)
         if Functions.GetTotalRareGemCountInBackpack(bp) > 0:
             Functions.UnloadGemsFromBackpack(bp, Functions.CRAFTING_RESOURCES_BAG, max_passes=3)
+        Functions.UnloadAutoLoot(bp)                        # AutoLoot.json Default list -> ears/scales/maps/gear/ammo bags
 
         # Cut every hide looted from mobs, then offload all cut leather (0x1081) to the secured Leather Bag at home.
         Functions.CutHidesToLeather(max_cuts=200, store=False)   # cut all hides; leave leather in pack

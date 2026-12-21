@@ -391,6 +391,47 @@ def UnloadGoldFromBackpack(bp=None, target_bag_serial=None, max_passes=4):
                 api.Pause(1.0)
 
         return GetTotalGoldCountInBackpack(bp) == 0
+def UnloadAutoLoot(bp=None):
+        """Unload Deichtine's AutoLoot.json 'Default' list at home (see Data_Items bags).
+        Graphic-matched items move by graphic; the Wildcard entry matches OPL text
+        against the same regex as AutoLoot.json (request OPL first, then parse)."""
+        if bp is None:
+            bp = GetBackpack()
+        if not bp:
+            return
+        by_graphic = [(12592, EARS_BAG), (12591, EARS_BAG), (9908, DRAGON_SCALES_BAG),
+                      (2545, FRIDGE_BAG), (5356, TREASURE_MAP_BAG),
+                      (7163, FRIDGE_BAG), (3903, FRIDGE_BAG)]
+        for graphic, bag_serial in by_graphic:
+            if not FindObjectSafe(bag_serial):
+                continue
+            if hasattr(API, "FindTypeAll"):
+                stacks = api.FindTypeAll(graphic, bp) or []
+            else:
+                single = api.FindType(graphic, bp)
+                stacks = [single] if single else []
+            for it in stacks:
+                api.MoveItem(it.Serial, bag_serial, 0)
+                api.Pause(0.4)
+        # Wildcard: good gear by OPL regex (from AutoLoot.json).
+        wildcard_re = (r"(Lower Reagent Cost (1[6-9]|[2-9]\d|\d{3,})%|"
+                       r"Lower Mana Cost ([7-9]|[1-9]\d|\d{3,})%|"
+                       r"Spell Damage Increase (1[0-9]|[2-9]\d|\d{3,})%|"
+                       r"Hit Mana Leech ([4-9]\d|\d{3,})%|"
+                       r"\b(Reptile|Dragon|Demon|Undead|Fey|Arachnid) Slayer\b|"
+                       r"(Strength|Dexterity|Intelligence) Bonus ([7-9]|[1-9]\d\+)|"
+                       r"Faster Casting [1-9]\d%|Faster Cast Recovery ([3-9]|[1-9]\d\+)|"
+                       r"Stamina Increase ([7-9]|[1-9]\d\+)|Mana Increase ([7-9]|[1-9]\d\+)|"
+                       r"\bArtifact\b)")
+        if FindObjectSafe(GOOD_GEAR_BAG):
+            for it in GetAllContainerItems(bp):
+                RequestItemOPL(it.Serial)
+                api.Pause(0.35)
+                if re.search(wildcard_re, GetItemFullText(FindObjectSafe(it.Serial) or it)):
+                    api.MoveItem(it.Serial, GOOD_GEAR_BAG, 0)
+                    api.Pause(0.4)
+
+
 def UnloadGemsFromBackpack(bp, target_bag_serial, max_passes=3):
         """Moves all rare mining gems in backpack into crafting resources / reagent bag (CRAFTING_RESOURCES_BAG)."""
         if GetTotalRareGemCountInBackpack(bp) == 0:
