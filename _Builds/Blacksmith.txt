@@ -45,24 +45,24 @@ Stats:
   Intelligence: 90
 
 [GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
-  Right Hand: <empty>
-  Left Hand: <empty>
-  Head: <empty>
+  TwoHanded: <empty>
+  OneHanded: <empty>
+  Helmet: <empty>
   Neck: <empty>
-  Chest: <empty>
-  Sleeves: <empty>
+  Torso: <empty>
+  Arms: <empty>
   Gloves: Gloves of Mining  --  Mining 15
-  Footwear: <empty>
+  Shoes: <empty>
   Bracelet: <empty>
   Ring: <empty>
   Talisman: <empty>
   Robe: <empty>
   Earrings: <empty>
-  Sash: <empty>
-  Belt: <empty>
+  Waist: <empty>
+  Waitt: <empty>
   Shirt: <empty>
   Skirt: <empty>
-  Back: Cloak
+  Cloak: Cloak
 
 [BACKPACK]  # restock from Castle bags before hunting/farming
   Reagents: 0

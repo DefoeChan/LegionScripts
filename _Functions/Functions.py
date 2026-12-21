@@ -2930,13 +2930,9 @@ def HandleCombatOverweightRecall(instance, force=False):
 # owner re-equips it (checked every 60s). See Class_Blacksmith.HandleRepairCycle.
 # Only slots whose items can wear out. Indestructible (no durability):
 # Bracelet, Back, Earrings, Footwear, Ring, Robe, Shirt, Skirt, Sleeves, Talisman.
-# (slot, API FindLayer name aliases - TazUO names differ from sheet slot names:
-#  a mask wears on "Helmet", a bustier on "Torso", a skirt on "Skirt"/"Pants".)
-EQUIP_LAYERS = [("RightHand", ["RightHand"]), ("LeftHand", ["LeftHand"]),
-                ("Head", ["Helmet", "Head"]), ("Neck", ["Neck"]),
-                ("Chest", ["Torso", "Chest"]), ("Gloves", ["Gloves"]),
-                ("Leggings", ["Pants", "Leggings", "Skirt"]),
-                ("Sash", ["Sash", "Waist"]), ("Belt", ["Belt", "Waist"])]
+# Names are the API's (TazUO Utility.GetItemLayer): Head->Helmet, Chest->Torso,
+# Leggings->Pants, Footwear->Shoes, Sleeves->Arms, Back->Cloak, Sash/Belt->Waist.
+EQUIP_LAYERS = ["TwoHanded", "OneHanded", "Helmet", "Neck", "Torso", "Gloves", "Pants", "Waist"]
 repair_pending_serials = set()   # serials dropped in the repair bag, awaiting refurbishment
 
 
@@ -2970,15 +2966,6 @@ def GetEquippedItems():
         return out
 
 
-def FindSlotItem(aliases):
-        """First item found on any of the given FindLayer alias names, else None."""
-        for a in aliases:
-            it = FindLayerItem(a)
-            if it:
-                return it
-        return None
-
-
 def HandleWornEquipment(check_interval=60.0, threshold=10):
         """Throttled durability scan. Any equipped item with durability < threshold:
         recall home, unequip it, drop it in the repair bag, and remember its serial
@@ -2988,16 +2975,16 @@ def HandleWornEquipment(check_interval=60.0, threshold=10):
             return False
         SetTimer('wornEquipTimer', check_interval)
         worn = []
-        for layer, aliases in EQUIP_LAYERS:
-            it = FindSlotItem(aliases)
+        for layer in EQUIP_LAYERS:
+            it = FindLayerItem(layer)
             if it is None:
                 continue
             d = GetItemDurability(it)
             if d is not None and d < threshold:
                 worn.append((layer, it))
         scan_parts = []
-        for layer, aliases in EQUIP_LAYERS:
-            it = FindSlotItem(aliases)
+        for layer in EQUIP_LAYERS:
+            it = FindLayerItem(layer)
             scan_parts.append(f"{layer}={GetItemDurability(it) if it else '-'}")
         api.SysMsg("[Repair] Durability scan: " + ", ".join(scan_parts), 48)
         if not worn:

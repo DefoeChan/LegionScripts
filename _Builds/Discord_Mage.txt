@@ -42,25 +42,25 @@ Stats:
   Intelligence: 115
 
 [GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
-  Right Hand: <empty>
-  Left Hand: <empty>
-  Head: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  TwoHanded: <empty>
+  OneHanded: <empty>
+  Helmet: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
   Neck: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
-  Chest: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
-  Sleeves: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Torso: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Arms: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
   Gloves: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
-  Leggings: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
-  Footwear: <empty>
+  Pants: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Shoes: <empty>
   Bracelet: <empty>
   Ring: <empty>
   Talisman: <empty>
   Robe: <empty>
   Earrings: <empty>
-  Sash: <empty>
-  Belt: <empty>
+  Waist: <empty>
+  Waitt: <empty>
   Shirt: <empty>
   Skirt: <empty>
-  Back: Cloak
+  Cloak: Cloak
 
 [BACKPACK]  # restock from Castle bags before hunting/farming
   Reagents: 0
