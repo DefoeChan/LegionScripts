@@ -3056,7 +3056,7 @@ def RepairItem(item):
         api.ReplyGump(CRAFT_REPAIR_ITEM_BUTTON, craftingGumpID)
         api.Pause(0.5)
         if hasattr(api, "WaitForTarget"):
-            api.WaitForTarget(3.0)
+            api.WaitForTarget(timeout=3.0)
         else:
             api.Pause(1.0)
         api.Target(item.Serial)
