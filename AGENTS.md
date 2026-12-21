@@ -16,7 +16,7 @@ This project is an automated botting system for the **UO Crossroads** (ML-era) s
 
 ## Rail Walker (Waypoint Navigation)
 `_Functions/RailWalker.py` (`RailWalker`) walks pre-saved waypoint "rails". One plain-text file per facet lives in `_Rail/`:
-`rail_felucca.txt`, `rail_trammel.txt`, `rail_ilshenar.txt`, `rail_malas.txt`, `rail_tokuno.txt`, `rail_termur.txt`.
+`Rail_Felucca.txt`, `Rail_Trammel.txt`, `Rail_Ilshenar.txt`, `Rail_Malas.txt`, `Rail_Tokuno.txt`, `Rail_Termur.txt`.
 
 **File format** (easy to edit by hand):
 ```
@@ -72,7 +72,7 @@ Each file contains a class inheriting from `ClassBase` (`Class_Base.py`), defini
 - `Class_TreasureHunter.py`: Specialized looting role.
 
 ### `_Rail/` (Navigation Data)
-- One waypoint file per facet: `rail_felucca.txt`, `rail_trammel.txt`, `rail_ilshenar.txt`, `rail_malas.txt`, `rail_tokuno.txt`, `rail_termur.txt`. Format and activation rules are in the "Rail Walker" section above.
+- One waypoint file per facet: `Rail_Felucca.txt`, `Rail_Trammel.txt`, `Rail_Ilshenar.txt`, `Rail_Malas.txt`, `Rail_Tokuno.txt`, `Rail_Termur.txt`. Format and activation rules are in the "Rail Walker" section above.
 
 ### `_Utils/` (Helper Modules)
 - `Utils.py`: Common utility functions (timers, movement helpers, etc.).

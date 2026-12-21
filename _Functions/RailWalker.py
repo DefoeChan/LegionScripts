@@ -11,12 +11,12 @@ class RailWalker(ClassBase):
     Rail Walker -- walks pre-saved waypoint "rails" for whatever facet the character is on.
 
     Waypoint data is stored in ONE .txt file per facet inside the _Rail/ folder:
-        _Rail/rail_felucca.txt
-        _Rail/rail_trammel.txt
-        _Rail/rail_ilshenar.txt
-        _Rail/rail_malas.txt
-        _Rail/rail_tokuno.txt
-        _Rail/rail_termur.txt
+        _Rail/Rail_Felucca.txt
+        _Rail/Rail_Trammel.txt
+        _Rail/Rail_Ilshenar.txt
+        _Rail/Rail_Malas.txt
+        _Rail/Rail_Tokuno.txt
+        _Rail/Rail_Termur.txt
 
     FILE FORMAT (plain text, easy to edit by hand):
         # comment line
@@ -131,11 +131,11 @@ class RailWalker(ClassBase):
     #  Data loading / parsing
     # ------------------------------------------------------------------ #
     def _rail_file_path(self, facet_name):
-        """On-disk path for a facet's rail file; tries lowercase then the legacy capital name."""
+        """On-disk path for a facet's rail file; tries capital Rail_ first, lowercase fallback."""
         base = os.path.dirname(os.path.abspath(__file__))          # .../_Classes
         rail_dir = os.path.join(os.path.dirname(base), "_Rail")     # .../_Rail
-        primary = f"rail_{facet_name.lower()}.txt"
-        for name in (primary, f"Rail_{facet_name}.txt"):
+        primary = f"Rail_{facet_name}.txt"
+        for name in (primary, f"rail_{facet_name.lower()}.txt"):
             path = os.path.join(rail_dir, name)
             if os.path.exists(path):
                 return path
