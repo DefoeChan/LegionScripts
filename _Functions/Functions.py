@@ -347,9 +347,9 @@ def IsOverweightThreshold(ratio=0.90):
 
 
 def UnloadGoldFromBackpack(bp=None, target_bag_serial=None, max_passes=4):
-        """Moves all gold coins (0x0EED) in backpack into goldBagSerial (0x40DB91BB)."""
+        """Moves all gold coins (0x0EED) in backpack into GoldBag (0x40DB91BB)."""
         if target_bag_serial is None:
-                target_bag_serial = goldBagSerial
+                target_bag_serial = GoldBag
         if bp is None:
                 bp = GetBackpack()
         if GetTotalGoldCountInBackpack(bp) == 0:
@@ -399,14 +399,14 @@ def UnloadAutoLoot(bp=None):
             bp = GetBackpack()
         if not bp:
             return
-        by_graphic = [(12592, EARS_BAG), (12591, EARS_BAG), (9908, DRAGON_SCALES_BAG),
-                      (2545, FRIDGE_BAG), (5356, TREASURE_MAP_BAG),
-                      (7163, FRIDGE_BAG), (3903, FRIDGE_BAG),
-                      (3885, CRAFTING_RESOURCES_BAG), (3873, CRAFTING_RESOURCES_BAG),
-                      (3865, CRAFTING_RESOURCES_BAG), (3862, CRAFTING_RESOURCES_BAG),
-                      (3861, CRAFTING_RESOURCES_BAG), (3856, CRAFTING_RESOURCES_BAG),
-                      (3877, CRAFTING_RESOURCES_BAG), (3878, CRAFTING_RESOURCES_BAG),
-                      (3859, CRAFTING_RESOURCES_BAG)]
+        by_graphic = [(12592, EarsBag), (12591, EarsBag), (9908, DragonScalesBag),
+                      (2545, FridgeBag), (5356, TreasureMapBag),
+                      (7163, FridgeBag), (3903, FridgeBag),
+                      (3885, CraftingResourcesBag), (3873, CraftingResourcesBag),
+                      (3865, CraftingResourcesBag), (3862, CraftingResourcesBag),
+                      (3861, CraftingResourcesBag), (3856, CraftingResourcesBag),
+                      (3877, CraftingResourcesBag), (3878, CraftingResourcesBag),
+                      (3859, CraftingResourcesBag)]
         for graphic, bag_serial in by_graphic:
             if not FindObjectSafe(bag_serial):
                 continue
@@ -428,17 +428,17 @@ def UnloadAutoLoot(bp=None):
                        r"Faster Casting [1-9]\d%|Faster Cast Recovery ([3-9]|[1-9]\d\+)|"
                        r"Stamina Increase ([7-9]|[1-9]\d\+)|Mana Increase ([7-9]|[1-9]\d\+)|"
                        r"\bArtifact\b)")
-        if FindObjectSafe(GOOD_GEAR_BAG):
+        if FindObjectSafe(GoodGearBag):
             for it in GetAllContainerItems(bp):
                 RequestItemOPL(it.Serial)
                 api.Pause(0.35)
                 if re.search(wildcard_re, GetItemFullText(FindObjectSafe(it.Serial) or it)):
-                    api.MoveItem(it.Serial, GOOD_GEAR_BAG, 0)
+                    api.MoveItem(it.Serial, GoodGearBag, 0)
                     api.Pause(0.4)
 
 
 def UnloadGemsFromBackpack(bp, target_bag_serial, max_passes=3):
-        """Moves all rare mining gems in backpack into crafting resources / reagent bag (CRAFTING_RESOURCES_BAG)."""
+        """Moves all rare mining gems in backpack into crafting resources / reagent bag (CraftingResourcesBag)."""
         if GetTotalRareGemCountInBackpack(bp) == 0:
             return True
     
@@ -494,7 +494,7 @@ def CutHidesToLeather(max_cuts=60, store=True):
         Cuts every uncut hide in the backpack into leather using scissors (reduces weight).
         Reuses the proven BOD cutting pattern (UseObject(scissors) -> WaitForTarget -> Target(hide)).
 
-        store=True  : after cutting, deposit the resulting leather into CRAFTING_RESOURCES_BAG.
+        store=True  : after cutting, deposit the resulting leather into CraftingResourcesBag.
                       Use this at home, where the bag is reachable.
         store=False : just cut and leave the leather in the backpack. Use this in the field
                       right after a loot - the crafting bag is not reachable away from home.
@@ -513,7 +513,7 @@ def CutHidesToLeather(max_cuts=60, store=True):
             return 0
 
         # Locate scissors (backpack first; else crafting bag only when at home). Bring to backpack.
-        scissors = FindScissors(bp) or (FindScissors(CRAFTING_RESOURCES_BAG) if store else None)
+        scissors = FindScissors(bp) or (FindScissors(CraftingResourcesBag) if store else None)
         if not scissors:
             if store:
                 api.SysMsg(f"Cut Leather: {total_start} hide(s) in backpack but no scissors found - cannot cut.", 33)
@@ -546,7 +546,7 @@ def CutHidesToLeather(max_cuts=60, store=True):
         stored = 0
         if store and cuts:
             for lid in leatherItemIDs:
-                moved = MoveAllTypeFromBackpackToContainer(lid, bp, CRAFTING_RESOURCES_BAG, "Leather")
+                moved = MoveAllTypeFromBackpackToContainer(lid, bp, CraftingResourcesBag, "Leather")
                 if isinstance(moved, int):
                     stored += moved
 
@@ -583,12 +583,12 @@ def MoveAllTypeFromBackpackToContainer(graphic, bp, dest_serial, label="item", k
 
 def OffloadLeatherToBag(bp=None):
         """Move all cut leather (graphic CUT_LEATHER_ID = 0x1081, any hue) out of the backpack into
-        the dedicated LEATHER_BAG. Called at home when unloading loot. No-ops if there's nothing to move."""
+        the dedicated LeatherBag. Called at home when unloading loot. No-ops if there's nothing to move."""
         bp = bp or GetBackpack()
         if not bp:
             return
         if CountTypeInContainer(CUT_LEATHER_ID, bp) > 0:
-            MoveAllTypeFromBackpackToContainer(CUT_LEATHER_ID, bp, LEATHER_BAG, "Cut Leather")
+            MoveAllTypeFromBackpackToContainer(CUT_LEATHER_ID, bp, LeatherBag, "Cut Leather")
 
 
 def EnsureToolRetainedInBackpack(graphic, bp, supply_bag_serial, label="tool"):
@@ -1726,17 +1726,17 @@ def get_pet_food_ids(role_name):
     return [COOKED_RIBS_ID, MEAT_ID]
 
 def OffloadFoodToFridge(bp=None):
-    """Move ALL meat (0x09F1) and apples (0x09D0) from the backpack into FRIDGE_BAG.
+    """Move ALL meat (0x09F1) and apples (0x09D0) from the backpack into FridgeBag.
     Home-only: called when a character unloads at home, mirroring OffloadLeatherToBag."""
     if bp is None:
         bp = GetBackpack()
-    if not bp or not FRIDGE_BAG:
+    if not bp or not FridgeBag:
         return False
     before = sum(CountTypeInContainer(gid, bp) for gid in (MEAT_ID, APPLE_ID))
     if before <= 0:
         return False
     for gid in (MEAT_ID, APPLE_ID):
-        MoveAllTypeFromBackpackToContainer(gid, bp, FRIDGE_BAG, "food")
+        MoveAllTypeFromBackpackToContainer(gid, bp, FridgeBag, "food")
     api.SysMsg(f"Offloaded {before} meat/apple(s) -> Fridge", 117)
     return True
 
@@ -1774,11 +1774,11 @@ def FeedPetIfNeeded(role, probe_interval=20.0, at_home=False):
     if not food_ids:
         return False
 
-    # NOTE: we deliberately do NOT gate on FindObjectSafe(FRIDGE_BAG). That uses api.FindItem,
+    # NOTE: we deliberately do NOT gate on FindObjectSafe(FridgeBag). That uses api.FindItem,
     # which often can't resolve a secured house container like the Fridge - even though moving
     # items to it by serial works (OffloadFoodToFridge relies on exactly that). The real "am I
     # home / can I reach the fridge" test is whether we can READ food out of it below via
-    # FindTypeAll(gid, FRIDGE_BAG): not home or empty -> nothing found -> throttled retry.
+    # FindTypeAll(gid, FridgeBag): not home or empty -> nothing found -> throttled retry.
 
     if not _PET_SERIAL:
         return False            # no pet was remembered at start-up -> nothing to feed, no scan
@@ -1788,7 +1788,7 @@ def FeedPetIfNeeded(role, probe_interval=20.0, at_home=False):
     food_serial = None
     food_label = None
     for gid in food_ids:
-        items = [it for it in (api.FindTypeAll(gid, FRIDGE_BAG) or []) if (getattr(it, "Amount", 1) or 1) > 0]
+        items = [it for it in (api.FindTypeAll(gid, FridgeBag) or []) if (getattr(it, "Amount", 1) or 1) > 0]
         if items:
             food_serial = items[0].Serial
             food_label = "cooked ribs" if gid == COOKED_RIBS_ID else ("meat" if gid == MEAT_ID else "apple")
@@ -1956,7 +1956,7 @@ def NoteTarget(serial, x, y):
 
 def FieldCutHides(check_interval=3.0):
         """Continuously cut hides autoloooted into the backpack while in the field (all of them),
-        reducing weight. The resulting leather stays in the pack and is offloaded to LEATHER_BAG
+        reducing weight. The resulting leather stays in the pack and is offloaded to LeatherBag
         only when the character arrives home. Throttled to at most once per check_interval seconds
         so it can be called from the main loop every tick. Called for every role."""
         if not CheckTimer('fieldCutCheck'):          # timer still counting -> skip this tick
@@ -2081,7 +2081,7 @@ def FindNearbyForge():
 def EnsurePenStock():
         EnsureTinkeredItemStock(
             penItemID,
-            penSupplyBagSerial,
+            PenSupplyBag,
             scribePenGumpButton,
             PEN_STOCK_TARGET,
             2,
@@ -2092,7 +2092,7 @@ def EnsurePenStock():
 def EnsureTongsStock():
         EnsureTinkeredItemStock(
             tongsItemID,
-            smithHammerBagSerial,
+            SmithHammerBag,
             tongsGumpButton,
             TONGS_STOCK_TARGET,
             1,
@@ -2108,7 +2108,7 @@ def EnsureSkilletStock():
         1 skillet is retained in the backpack so the hearth cook gump can see it."""
         EnsureTinkeredItemStock(
             SKILLET_ID,
-            SKILLET_BAG,
+            SkilletBag,
             skilletGumpButton,
             SKILLET_STOCK_TARGET,
             1,
@@ -2121,7 +2121,7 @@ def EnsureSkilletStock():
 def EnsureSewingKitStock():
         EnsureTinkeredItemStock(
             sewingKitItemID,
-            sewingKitBagSerial,
+            SewingKitBag,
             sewingKitGumpButton,
             SEWING_KIT_STOCK_TARGET,
             2,
@@ -2133,7 +2133,7 @@ def EnsureSewingKitStock():
 def EnsureFletchingToolStock():
         EnsureTinkeredItemStock(
             fletchingToolItemID,
-            fletchingToolBagSerial,
+            FletchingToolBag,
             fletchingToolGumpButton,
             FLETCHING_TOOL_STOCK_TARGET,
             3,
@@ -2144,7 +2144,7 @@ def EnsureFletchingToolStock():
 def EnsureDrawKnifeStock():
         EnsureTinkeredItemStock(
             drawKnifeItemID,
-            carpentryToolBagSerial,
+            CarpentryToolBag,
             drawKnifeGumpButton,
             DRAW_KNIFE_STOCK_TARGET,
             2,
@@ -2208,16 +2208,16 @@ def CombineOreStacksInContainer(container_serial):
 
 
 def DepositIngotsIfNeeded(bp, force=False):
-    """Deposits ingots from backpack into CRAFTING_RESOURCES_BAG if forced or backpack weight exceeds 75%."""
+    """Deposits ingots from backpack into CraftingResourcesBag if forced or backpack weight exceeds 75%."""
     if CountTypeInContainer(ingotItemID, bp) <= 0:
         return True
     curWeight = getattr(API.Player, "Weight", 0) or 0
     maxWeight = getattr(API.Player, "WeightMax", getattr(API.Player, "MaxWeight", 400)) or 400
     if not force and curWeight < (maxWeight * 0.75):
         return True
-    API.UseObject(CRAFTING_RESOURCES_BAG)
+    API.UseObject(CraftingResourcesBag)
     API.Pause(0.6)
-    return MoveAllTypeFromBackpackToContainer(ingotItemID, bp, CRAFTING_RESOURCES_BAG, "Ingot")
+    return MoveAllTypeFromBackpackToContainer(ingotItemID, bp, CraftingResourcesBag, "Ingot")
 
 
 def SplitOreChunkInsideBag(ore_stack, chunk_amount, container_serial):
@@ -2247,17 +2247,17 @@ def SplitOreChunkInsideBag(ore_stack, chunk_amount, container_serial):
 
 def SmeltOreFromOreBag():
     """
-    Smelts ore directly inside oreBagSerial without moving ore into the backpack.
+    Smelts ore directly inside OreBag without moving ore into the backpack.
     If an ore pile is too large for the resulting ingots to fit safely in the
-    Blacksmith's backpack, separates a large ingot-safe chunk inside oreBagSerial and smelts that chunk.
+    Blacksmith's backpack, separates a large ingot-safe chunk inside OreBag and smelts that chunk.
     """
     bp = GetBackpack()
-    API.UseObject(oreBagSerial)
+    API.UseObject(OreBag)
     API.Pause(0.8)
 
-    CombineOreStacksInContainer(oreBagSerial)
+    CombineOreStacksInContainer(OreBag)
 
-    if not FindSmeltableOreInContainer(oreBagSerial):
+    if not FindSmeltableOreInContainer(OreBag):
         return
 
     forge = FindNearbyForge()
@@ -2265,16 +2265,16 @@ def SmeltOreFromOreBag():
         API.SysMsg("Blacksmith ERROR: No forge found within 3 tiles to smelt ore!", 33)
         return
 
-    API.UseObject(CRAFTING_RESOURCES_BAG)
+    API.UseObject(CraftingResourcesBag)
     API.Pause(0.8)
     API.SysMsg("Blacksmith: Smelting ore directly from ore bag...", 65)
 
     smelt_guard = 0
     while not API.StopRequested and botActive and not API.Player.IsDead and smelt_guard < 150:
-        API.UseObject(oreBagSerial)
+        API.UseObject(OreBag)
         API.Pause(0.5)
 
-        oreStack = FindSmeltableOreInContainer(oreBagSerial)
+        oreStack = FindSmeltableOreInContainer(OreBag)
         if not oreStack:
             break
 
@@ -2309,7 +2309,7 @@ def SmeltOreFromOreBag():
                 if stackAmount - maxSafeUnits == 1 and (maxSafeUnits - 1) >= minUnitsRequired:
                     maxSafeUnits -= 1
 
-                splitChunk = SplitOreChunkInsideBag(oreStack, maxSafeUnits, oreBagSerial)
+                splitChunk = SplitOreChunkInsideBag(oreStack, maxSafeUnits, OreBag)
                 if not splitChunk:
                     API.SysMsg("Blacksmith WARNING: Failed to split ore chunk inside ore bag.", 33)
                     break
@@ -2325,13 +2325,13 @@ def SmeltOreFromOreBag():
 
         if API.InJournal("not enough of metal-bearing ore"):
             API.ClearJournal()
-            CombineOreStacksInContainer(oreBagSerial)
-            if not FindSmeltableOreInContainer(oreBagSerial):
+            CombineOreStacksInContainer(OreBag)
+            if not FindSmeltableOreInContainer(OreBag):
                 break
 
         DepositIngotsIfNeeded(bp, force=False)
 
-    CombineOreStacksInContainer(oreBagSerial)
+    CombineOreStacksInContainer(OreBag)
     DepositIngotsIfNeeded(bp, force=True)
     API.SysMsg("Blacksmith: Finished smelting ore batch.", 65)
 
@@ -2357,9 +2357,9 @@ def FindPlainIngots(container_serial):
 
 def PullPlainIngotsToBackpack(bp, amount=50):
     """Opens the Crafting Resources Bag, locates plain iron ingots, and moves a stack to backpack."""
-    API.UseObject(CRAFTING_RESOURCES_BAG)
+    API.UseObject(CraftingResourcesBag)
     API.Pause(0.8)
-    sourceIngots = FindPlainIngots(CRAFTING_RESOURCES_BAG)
+    sourceIngots = FindPlainIngots(CraftingResourcesBag)
     if not sourceIngots:
         return False
     pull_amt = min(amount, getattr(sourceIngots, "Amount", amount) or amount)
@@ -2373,10 +2373,10 @@ def EnsureTinkerToolStock():
     if GetSkill('Tinkering') < 30.0:
         return
     bp = GetBackpack()
-    API.UseObject(tinkerToolBagSerial)
+    API.UseObject(TinkerToolBag)
     API.Pause(0.8)
 
-    currentToolCount = CountTypeInContainer(tinkerToolItemID, tinkerToolBagSerial)
+    currentToolCount = CountTypeInContainer(tinkerToolItemID, TinkerToolBag)
     if currentToolCount >= 10:
         return
 
@@ -2392,7 +2392,7 @@ def EnsureTinkerToolStock():
                 API.CloseGump(tinkeringGumpID)
                 API.Pause(0.3)
 
-            spareTool = API.FindType(tinkerToolItemID, tinkerToolBagSerial)
+            spareTool = API.FindType(tinkerToolItemID, TinkerToolBag)
             if spareTool:
                 API.MoveItem(spareTool.Serial, bp, 1)
                 API.Pause(0.8)
@@ -2417,7 +2417,7 @@ def EnsureTinkerToolStock():
                 API.WaitForGump(tinkeringGumpID, 3.0)
 
         # Track count before to detect failure
-        countBefore = CountTypeInContainer(tinkerToolItemID, tinkerToolBagSerial) + backpackTools
+        countBefore = CountTypeInContainer(tinkerToolItemID, TinkerToolBag) + backpackTools
         if API.HasGump(tinkeringGumpID):
             API.ReplyGump(tinkerToolGumpButton, tinkeringGumpID)
             API.Pause(2.2)
@@ -2425,10 +2425,10 @@ def EnsureTinkerToolStock():
         if hasattr(API, "FindTypeAll"):
             tools = API.FindTypeAll(tinkerToolItemID, bp) or []
             for idx in range(1, len(tools)):
-                API.MoveItem(tools[idx].Serial, tinkerToolBagSerial, 1)
+                API.MoveItem(tools[idx].Serial, TinkerToolBag, 1)
                 API.Pause(0.6)
 
-        currentToolCount = CountTypeInContainer(tinkerToolItemID, tinkerToolBagSerial)
+        currentToolCount = CountTypeInContainer(tinkerToolItemID, TinkerToolBag)
         totalNow = currentToolCount + CountTypeInContainer(tinkerToolItemID, bp)
         if totalNow <= countBefore:
             fail_streak += 1
@@ -2473,7 +2473,7 @@ def EnsureTinkeredItemStock(item_id, target_bag_serial, gump_button, target_coun
             if API.HasGump(tinkeringGumpID):
                 API.CloseGump(tinkeringGumpID)
                 API.Pause(0.3)
-            spareTool = API.FindType(tinkerToolItemID, tinkerToolBagSerial)
+            spareTool = API.FindType(tinkerToolItemID, TinkerToolBag)
             if spareTool:
                 API.MoveItem(spareTool.Serial, bp, 1)
                 API.Pause(0.8)
@@ -2543,7 +2543,7 @@ def EnsurePickaxeStock():
     """Ensures pickaxe supply bag is stocked."""
     EnsureTinkeredItemStock(
         pickaxeItemID,
-        pickaxeSupplyBagSerial,
+        PickaxeSupplyBag,
         pickaxeGumpButton,
         PICKAXE_STOCK_TARGET,
         4,
@@ -2904,7 +2904,7 @@ def RecallToHuntingSpot(instance, globalIndex, requiredMana=11):
         return True
 
 def HandleCombatOverweightRecall(instance, force=False):
-        """When a combat character reaches >= 90% max weight, recalls home and unloads gold into goldBagSerial.
+        """When a combat character reaches >= 90% max weight, recalls home and unloads gold into GoldBag.
         force=True bypasses the weight check (emergency pet-frenzy break)."""
         if not force and not IsOverweightThreshold(0.90):
                 return False
@@ -2936,7 +2936,7 @@ def HandleCombatOverweightRecall(instance, force=False):
                         if hasattr(instance, 'combatWaitingAtHome'):
                                 instance.combatWaitingAtHome = True
                         return True
-                UnloadGoldFromBackpack(bp, goldBagSerial, max_passes=4)
+                UnloadGoldFromBackpack(bp, GoldBag, max_passes=4)
                 CutHidesToLeather(max_cuts=200, store=False)   # cut every remaining hide at home (leaves leather in pack)
                 OffloadLeatherToBag(bp)                        # move all cut leather (0x1081) into the dedicated Leather Bag
                 OffloadFoodToFridge(bp)                         # meat & apples -> Fridge (home only)
@@ -2972,8 +2972,8 @@ def HandleCombatOverweightRecall(instance, force=False):
 
 # --- Durability / repair cycle ---
 # Equipped gear with durability < 10 is recalled home, unequipped and dropped in
-# REPAIR_BAG_SERIAL. The Blacksmith repairs it (tool -> crafting gump -> Repair
-# Item button 42 -> target) and files it in REFURBISHED_BAG_SERIAL, where the
+# RepairBag. The Blacksmith repairs it (tool -> crafting gump -> Repair
+# Item button 42 -> target) and files it in RefurbishedBag, where the
 # owner re-equips it (checked every 60s). See Class_Blacksmith.HandleRepairCycle.
 # Only slots whose items can wear out. Indestructible (no durability):
 # Bracelet, Back, Earrings, Footwear, Ring, Robe, Shirt, Skirt, Sleeves, Talisman.
@@ -3048,7 +3048,7 @@ def HandleWornEquipment(check_interval=60.0, threshold=10):
         for layer, it in worn:
             UnEquipItemSafe(it.Serial)
             api.Pause(0.5)
-            api.MoveItem(it.Serial, REPAIR_BAG_SERIAL, 1)
+            api.MoveItem(it.Serial, RepairBag, 1)
             repair_pending_serials.add(it.Serial)
             api.Pause(0.5)
             api.SysMsg(f"[Repair] {layer}: {it.Serial} -> repair bag", 65)
@@ -3064,7 +3064,7 @@ def CheckRefurbishedBag(check_interval=60.0):
         if not repair_pending_serials:
             return
         bp = GetBackpack()
-        for it in GetAllContainerItems(REFURBISHED_BAG_SERIAL):
+        for it in GetAllContainerItems(RefurbishedBag):
             if it.Serial in repair_pending_serials:
                 api.MoveItem(it.Serial, bp, 1)
                 api.Pause(0.5)
@@ -3079,18 +3079,18 @@ def RepairToolForItem(item):
         (cloth/leather) -> Sewing Kit. Classified from the item's OPL name text."""
         name = GetItemFullText(item, preserve_newlines=True).lower()
         if "bow" in name or "crossbow" in name:
-            return fletchingToolItemID, fletchingToolBagSerial
+            return fletchingToolItemID, FletchingToolBag
         if any(k in name for k in ("platemail", "chainmail", "ringmail", "axe", "sword",
                                    "mace", "dagger", "hammer", "spear", "shield", "war fork",
                                    "halberd", "katana", "kryss", "scimitar")):
-            return tongsItemID, smithHammerBagSerial
-        return sewingKitItemID, sewingKitBagSerial
+            return tongsItemID, SmithHammerBag
+        return sewingKitItemID, SewingKitBag
 
 
 def RepairItem(item):
         """Repair one item already in the backpack: open its craft menu with the
         correct tool, click Repair Item (42), target the item. Caller moves the
-        item into REFURBISHED_BAG_SERIAL afterwards."""
+        item into RefurbishedBag afterwards."""
         tool_id, supply_bag = RepairToolForItem(item)
         tool = api.FindType(tool_id, GetBackpack())
         if not tool:

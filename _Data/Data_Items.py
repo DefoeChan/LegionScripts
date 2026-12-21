@@ -13,33 +13,33 @@ scissorsItemID = 0x0F9E
 scissorsItemIDs = [0x0F9E, 0x0F9F]   # all known scissors graphics (your pack has 0x0F9F)
 
 dropChestSerial = 0x4039D1EA
-goldBagSerial = 0x40DB91BB           # Dedicated bag for unloading gold coins (0x0EED) — Bleu Castle home
-oreBagSerial = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
+GoldBag = 0x40DB91BB           # Dedicated bag for unloading gold coins (0x0EED) — Bleu Castle home
+OreBag = 0x4039D1EA            # Container/bag where Miner drops raw ore (update if separate from dropChestSerial)
 forgeSerial = 0x00000000             # Set specific Forge serial, or leave 0x00000000 to auto-detect nearby forge
-pickaxeSupplyBagSerial = 0x400DA706
-penSupplyBagSerial = 0x40A9FA04      # Dedicated bag for crafted Scribe's Pens
-smithHammerBagSerial = 0x40961EE5    # Dedicated bag for crafted Tongs / Blacksmithy tools
-sewingKitBagSerial = 0x40961EE6      # Dedicated bag (graphic 0x0E76) that stores Sewing Kits
-fletchingToolBagSerial = 0x409F795C  # Dedicated bag for crafted Fletcher's Tools
-carpentryToolBagSerial = 0x409F7963  # Dedicated bag for crafted Draw Knives / Carpentry tools
-tinkerToolBagSerial = 0x400F9444
-CRAFTING_RESOURCES_BAG = 0x400DA707  # Crafting resources bag where ingots, cloth, leather, and rare mining gems are stored
-LEATHER_BAG = 0x40DD88CF             # Dedicated Leather Bag (in backpack) - cut leather is offloaded here when home
-CUT_LEATHER_ID = 0x1081              # The single "cut leather" graphic from cutting hides (all hues); only this goes to LEATHER_BAG
-FRIDGE_BAG = 0x40B633E8
-EARS_BAG = 0x400F9445              # Severed Human Ears (12592 / 12591) - AutoLoot unload
-DRAGON_SCALES_BAG = 0x40DB91B9     # Dragon Scales (9908) - AutoLoot unload
-TREASURE_MAP_BAG = 0x40DD88C3      # Treasure Maps (5356) + wildcard good gear - AutoLoot unload
-GOOD_GEAR_BAG = 0x40DD88C3         # Wildcard regex gear (LRC/LMC/SDI/slayers/...) - AutoLoot unload
-REPAIR_BAG_SERIAL = 0x40E09C76    # Worn equipment (durability < 10) is dropped here for repair
-REFURBISHED_BAG_SERIAL = 0x40E09C6D  # Repaired items land here; the owner re-equips from it              # Fridge (home) - meat & apples are offloaded here when home
-SKILLET_BAG = 0x40B633EF             # Dedicated Skillet Bag - stocked by the Blacksmith via Tinkering
+PickaxeSupplyBag = 0x400DA706
+PenSupplyBag = 0x40A9FA04      # Dedicated bag for crafted Scribe's Pens
+SmithHammerBag = 0x40961EE5    # Dedicated bag for crafted Tongs / Blacksmithy tools
+SewingKitBag = 0x40961EE6      # Dedicated bag (graphic 0x0E76) that stores Sewing Kits
+FletchingToolBag = 0x409F795C  # Dedicated bag for crafted Fletcher's Tools
+CarpentryToolBag = 0x409F7963  # Dedicated bag for crafted Draw Knives / Carpentry tools
+TinkerToolBag = 0x400F9444
+CraftingResourcesBag = 0x400DA707  # Crafting resources bag where ingots, cloth, leather, and rare mining gems are stored
+LeatherBag = 0x40DD88CF             # Dedicated Leather Bag (in backpack) - cut leather is offloaded here when home
+CUT_LEATHER_ID = 0x1081              # The single "cut leather" graphic from cutting hides (all hues); only this goes to LeatherBag
+FridgeBag = 0x40B633E8
+EarsBag = 0x400F9445              # Severed Human Ears (12592 / 12591) - AutoLoot unload
+DragonScalesBag = 0x40DB91B9     # Dragon Scales (9908) - AutoLoot unload
+TreasureMapBag = 0x40DD88C3      # Treasure Maps (5356) + wildcard good gear - AutoLoot unload
+GoodGearBag = 0x40DD88C3         # Wildcard regex gear (LRC/LMC/SDI/slayers/...) - AutoLoot unload
+RepairBag = 0x40E09C76    # Worn equipment (durability < 10) is dropped here for repair
+RefurbishedBag = 0x40E09C6D  # Repaired items land here; the owner re-equips from it              # Fridge (home) - meat & apples are offloaded here when home
+SkilletBag = 0x40B633EF             # Dedicated Skillet Bag - stocked by the Blacksmith via Tinkering
 MEAT_ID = 0x09F1                     # Cut of Raw Ribs (pet food + cooking ingredient)
 COOKED_RIBS_ID = 0x09F2              # Cooked Cut of Ribs (cooking result -> back to fridge)
 SKILLET_ID = 0x097F                  # Skillet (holds the raw rib while cooking on the hearth)
 APPLE_ID = 0x09D0                    # Apple (pet food)
 REWARD_TOKEN_ID = 0x4BC6             # Reward token - announce "Reward token available" in guild channel when found in backpack
-ingotBagSerial = CRAFTING_RESOURCES_BAG
+IngotBag = CraftingResourcesBag
 ingotItemID = 0x1BF2
 ingotColor = 0x0000
 tinkerToolItemID = 0x1EB8
@@ -139,7 +139,7 @@ axeItemID = 0x0F95
 
 # Home supply bag that holds spare axes (restocked when the backpack runs low).
 # Set to your bag's serial, or 0x00000000 to disable axe restocking.
-axeSupplyBagSerial = 0x00000000
+AxeSupplyBag = 0x00000000
 
 # Static tree graphics that can be chopped for wood. Extend this set as you meet
 # other choppable trees -- the role logs any vegetation graphic it sees but does

@@ -11,7 +11,7 @@ petCureCooldownSec = 4.0            # Cooldown between pet poison cures
 petFeedIntervalSec = 7200.0         # Feed a pet every 2 hours (only while at home, fridge reachable)
 blacksmithCheckIntervalSec = 300.0  # Check ore/tool/pickaxe/pen/tongs/sewing/fletching/carpentry bags once every 5 minutes
 bodCheckIntervalSec = 1860.0        # Check Blacksmith & Tailor vendors for BOD offers every 31 minutes (1860 sec)
-SKIP_MISSING_COLORED_MATS = True    # Skip BODs requiring colored ingots/leather if not stocked in CRAFTING_RESOURCES_BAG
+SKIP_MISSING_COLORED_MATS = True    # Skip BODs requiring colored ingots/leather if not stocked in CraftingResourcesBag
 ACCEPT_LARGE_BODS = True            # Accept Large BODs when offered by vendors
 WAYPOINT_DETECT_RANGE = 6           # Tile radius to detect and lock onto a rail-walking area set
 

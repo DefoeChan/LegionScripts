@@ -349,11 +349,11 @@ class Class_Lumberjack(ClassBase):
 
         # Restock an axe from the supply bag if we're low.
         neededAxes = 1 - Functions.CountTypeInContainer(Functions.axeItemID, bp)
-        if neededAxes > 0 and Functions.axeSupplyBagSerial:
-            API.UseObject(Functions.axeSupplyBagSerial)
+        if neededAxes > 0 and Functions.AxeSupplyBag:
+            API.UseObject(Functions.AxeSupplyBag)
             API.Pause(1.0)
             if hasattr(API, "FindTypeAll"):
-                bagAxe = API.FindTypeAll(Functions.axeItemID, Functions.axeSupplyBagSerial) or []
+                bagAxe = API.FindTypeAll(Functions.axeItemID, Functions.AxeSupplyBag) or []
                 for a in bagAxe[:neededAxes]:
                     API.MoveItem(a.Serial, bp, 1)
                     API.Pause(0.95)

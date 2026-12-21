@@ -12,7 +12,7 @@ import API
 import time
 
 from _Data.Data_BOD import TAILOR_BOD_ITEMS
-from _Data.Data_Items import sewingKitBagSerial, FRIDGE_BAG, CUT_LEATHER_ID, bandageItemID
+from _Data.Data_Items import SewingKitBag, FridgeBag, CUT_LEATHER_ID, bandageItemID
 from _Data.Data_Materials import LEATHER_ITEMS
 
 # ==========================================
@@ -66,9 +66,9 @@ INSTRUMENT_GRAPHICS = [
 ]
 
 # Hardcoded Inscription Container Serials
-INSCRIPTION_RESOURCES_BAG = 0x400DA707  # Bag with Blank Scrolls + Reagents
-INSCRIPTION_PEN_BAG = 0x400F9449        # Bag with Scribe's Pens
-INSCRIPTION_FINISHED_BAG = 0x400F9445   # Bag for crafted Recall & Gate Travel scrolls
+InscriptionResourcesBag = 0x400DA707  # Bag with Blank Scrolls + Reagents
+InscriptionPenBag = 0x400F9449        # Bag with Scribe's Pens
+InscriptionFinishedBag = 0x400F9445   # Bag for crafted Recall & Gate Travel scrolls
 
 # Inscription Item Graphics & ModernUO Gump Button IDs
 SCRIBE_PEN_GRAPHIC = 0x0FBF
@@ -333,7 +333,7 @@ STEALTH_REHIDE_PAUSE_SEC = 5.0    # Pause after breaking stealth before re-hidin
 # Stage: Tailoring (craft clothing at home from cut cloth with a Sewing Kit)
 SEWING_KIT_GRAPHIC = 0x0F9D
 SCISSORS_GRAPHICS = [0x0F9E, 0x0F9F]        # Scissors (cut bolts of cloth into cloth)
-TAILORING_SALVAGE_BAG = 0                   # Serial of a Salvage Bag: crafted clothing moved here is reclaimed into materials (0 = cut items with scissors instead)
+TailoringSalvageBag = 0                   # Serial of a Salvage Bag: crafted clothing moved here is reclaimed into materials (0 = cut items with scissors instead)
 CRAFT_GUMP_ID = 0x38920ABD                 # Shared crafting gump opened by the Sewing Kit
 CUT_CLOTH_GRAPHICS = [0x1766, 0x1767, 0x1765, 0x1768]
 BOLT_OF_CLOTH_GRAPHICS = [0x0F95, 0x0F96, 0x0F97, 0x0F98, 0x0F99, 0x0F9A, 0x0F9B, 0x0F9C]
@@ -1103,9 +1103,9 @@ def train_inscription():
         API.SysMsg("Could not locate player backpack for Inscription training.", 33)
         return
 
-    res_bag = INSCRIPTION_RESOURCES_BAG
-    pen_bag = INSCRIPTION_PEN_BAG
-    fin_bag = INSCRIPTION_FINISHED_BAG
+    res_bag = InscriptionResourcesBag
+    pen_bag = InscriptionPenBag
+    fin_bag = InscriptionFinishedBag
 
     # Open containers once so client caches their contents
     for bag in (bp_serial, res_bag, pen_bag, fin_bag):
@@ -2566,7 +2566,7 @@ def find_sewing_kit(bp_serial):
     """Locates a sewing kit: backpack first, then the dedicated sewing-kit bag.
 
     Returns the kit serial (or None). The kit bag itself is searched through
-    Data_Items.sewingKitBagSerial - it is where sewing kits are stored when
+    Data_Items.SewingKitBag - it is where sewing kits are stored when
     not in use. Kits inside the bag are MOVED into the backpack before being
     returned, because a sewing kit can only be used while it is in the
     backpack (UseObject on an item inside a closed bag does nothing).
@@ -2575,8 +2575,8 @@ def find_sewing_kit(bp_serial):
     if kit_serial:
         return kit_serial
     try:
-        if sewingKitBagSerial and int(sewingKitBagSerial) > 0:
-            kit = find_item_in_container(SEWING_KIT_GRAPHIC, int(sewingKitBagSerial))
+        if SewingKitBag and int(SewingKitBag) > 0:
+            kit = find_item_in_container(SEWING_KIT_GRAPHIC, int(SewingKitBag))
             if kit:
                 bag_kit_serial = get_item_serial(kit)
                 if not bag_kit_serial:
@@ -2606,7 +2606,7 @@ def train_tailoring():
     kit_serial = find_sewing_kit(bp)
     if not kit_serial:
         API.SysMsg("Skipping Tailoring (no Sewing Kit in backpack or sewing kit bag "
-                   f"{int(sewingKitBagSerial):#x}).", 68)
+                   f"{int(SewingKitBag):#x}).", 68)
         return
 
     skill = get_skill_value("Tailoring")
@@ -2631,16 +2631,16 @@ def train_tailoring():
             API.SysMsg(f"[Tailoring] Only {leather} leather in backpack - studded tiers "
                        f"({leather_tier_start:g}+) need leather (cut leather or leather).", 68)
 
-    if TAILORING_SALVAGE_BAG:
+    if TailoringSalvageBag:
         try:
-            if not API.FindItem(TAILORING_SALVAGE_BAG):
-                API.SysMsg(f"Tailoring: Salvage Bag {TAILORING_SALVAGE_BAG:#x} not found - "
+            if not API.FindItem(TailoringSalvageBag):
+                API.SysMsg(f"Tailoring: Salvage Bag {TailoringSalvageBag:#x} not found - "
                            "crafted items will fall back to scissor cuts.", 68)
         except Exception:
             pass
     if not find_item_serial_by_graphics(SCISSORS_GRAPHICS, bp):
         API.SysMsg("Tailoring: no scissors in backpack - they are needed to cut bolts of "
-                   "cloth. Add a pair of scissors, or set TAILORING_SALVAGE_BAG to reclaim "
+                   "cloth. Add a pair of scissors, or set TailoringSalvageBag to reclaim "
                    "crafted products.", 33)
         return
     # Pre-restock: bolts of cloth and leather come from the resource bag
@@ -2776,7 +2776,7 @@ def train_tailoring():
         # with scissors (failed crafts produce nothing, which reclaim_crafted_item
         # handles gracefully).
         if before_serials is not None:
-            reclaim_crafted_item(bp, item_graphic, before_serials, TAILORING_SALVAGE_BAG)
+            reclaim_crafted_item(bp, item_graphic, before_serials, TailoringSalvageBag)
 
         # Sewing kit restock: the kit is consumed by crafting - pull a fresh one
         # from the dedicated sewing kit bag whenever the backpack runs dry.
@@ -2872,7 +2872,7 @@ def find_fresh_cooked_ribs(bp_serial):
             if get_item_amount(it) > 0:
                 return it
     for it in (API.FindTypeAll(COOK_COOKED_RIBS_ID) or []):
-        if int(getattr(it, "Container", 0) or 0) != int(FRIDGE_BAG):
+        if int(getattr(it, "Container", 0) or 0) != int(FridgeBag):
             return it
     return None
 
@@ -2889,9 +2889,9 @@ def train_cooking():
         return
 
     # Sanity check: the fridge must hold raw ribs (we are at home and stocked).
-    if not find_item_in_container(COOK_RAW_RIBS_ID, FRIDGE_BAG):
+    if not find_item_in_container(COOK_RAW_RIBS_ID, FridgeBag):
         API.SysMsg(f"Skipping Cooking (no cut of raw ribs {COOK_RAW_RIBS_ID:#06x} in the "
-                   f"fridge {FRIDGE_BAG:#010x} - are we home and stocked?).", 68)
+                   f"fridge {FridgeBag:#010x} - are we home and stocked?).", 68)
         return
 
     API.SysMsg(f"[Cooking] Cooking cut of ribs (skillet + home hearth). Skill: "
@@ -2911,7 +2911,7 @@ def train_cooking():
             if not result:
                 break
             result_serial = result.Serial if hasattr(result, "Serial") else result
-            move_item_stack(result_serial, FRIDGE_BAG, 1)
+            move_item_stack(result_serial, FridgeBag, 1)
             moved += 1
             API.Pause(0.2)
         return moved
@@ -2947,7 +2947,7 @@ def train_cooking():
             return False
 
         if not carrying_raw_ribs():
-            ribs = find_item_in_container(COOK_RAW_RIBS_ID, FRIDGE_BAG)
+            ribs = find_item_in_container(COOK_RAW_RIBS_ID, FridgeBag)
             if not ribs:
                 API.SysMsg("[Cooking] out of raw ribs in the fridge - stopping stage.", 33)
                 break

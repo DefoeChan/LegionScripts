@@ -450,14 +450,14 @@ class RailWalker(ClassBase):
 
         # Unload combat loot (gold + rare gems).
         if Functions.GetTotalGoldCountInBackpack(bp) > 0:
-            Functions.UnloadGoldFromBackpack(bp, Functions.goldBagSerial, max_passes=4)
+            Functions.UnloadGoldFromBackpack(bp, Functions.GoldBag, max_passes=4)
         if Functions.GetTotalRareGemCountInBackpack(bp) > 0:
-            Functions.UnloadGemsFromBackpack(bp, Functions.CRAFTING_RESOURCES_BAG, max_passes=3)
+            Functions.UnloadGemsFromBackpack(bp, Functions.CraftingResourcesBag, max_passes=3)
         Functions.UnloadAutoLoot(bp)                        # AutoLoot.json Default list -> ears/scales/maps/gear/ammo bags
 
         # Cut every hide looted from mobs, then offload all cut leather (0x1081) to the secured Leather Bag at home.
         Functions.CutHidesToLeather(max_cuts=200, store=False)   # cut all hides; leave leather in pack
-        Functions.OffloadLeatherToBag(bp)                        # move all 0x1081 into LEATHER_BAG (secured bag at home)
+        Functions.OffloadLeatherToBag(bp)                        # move all 0x1081 into LeatherBag (secured bag at home)
         Functions.OffloadFoodToFridge(bp)                        # meat & apples -> Fridge (secured container at home)
 
         # Feed the pet NOW, while still at home: this whole unload runs synchronously inside

@@ -176,16 +176,16 @@ class Class_Miner(ClassBase):
             API.SysMsg("Miner: NOT on the exact home unload spot - skipping unload/restock this cycle.", 33)
             return
         Functions.UnloadOresFromBackpack(bp, Functions.dropChestSerial, max_passes=4)
-        Functions.UnloadGemsFromBackpack(bp, Functions.CRAFTING_RESOURCES_BAG, max_passes=3)
-        Functions.UnloadGoldFromBackpack(bp, Functions.goldBagSerial, max_passes=3)
+        Functions.UnloadGemsFromBackpack(bp, Functions.CraftingResourcesBag, max_passes=3)
+        Functions.UnloadGoldFromBackpack(bp, Functions.GoldBag, max_passes=3)
         Functions.OffloadFoodToFridge(bp)   # meat & apples -> Fridge (home only)
         Functions.FeedPetIfNeeded(self, at_home=True)   # feed the pet NOW - this unload blocks main_loop; fridge is only reachable here
         neededPickaxes = 2 - Functions.CountTypeInContainer(Functions.pickaxeItemID, bp)
         if neededPickaxes > 0:
-            API.UseObject(Functions.pickaxeSupplyBagSerial)
+            API.UseObject(Functions.PickaxeSupplyBag)
             API.Pause(1.0)
             if hasattr(API, "FindTypeAll"):
-                bagPickaxes = API.FindTypeAll(Functions.pickaxeItemID, Functions.pickaxeSupplyBagSerial) or []
+                bagPickaxes = API.FindTypeAll(Functions.pickaxeItemID, Functions.PickaxeSupplyBag) or []
                 for p in bagPickaxes[:neededPickaxes]:
                     API.MoveItem(p.Serial, bp, 1)
                     API.Pause(0.95)
@@ -196,14 +196,14 @@ class Class_Miner(ClassBase):
                     self.HandleMinerDefense()
                     continue
                 if Functions.GetTotalOreCountInBackpack(bp) > 0: Functions.UnloadOresFromBackpack(bp, Functions.dropChestSerial, max_passes=2)
-                if Functions.GetTotalRareGemCountInBackpack(bp) > 0: Functions.UnloadGemsFromBackpack(bp, Functions.CRAFTING_RESOURCES_BAG, max_passes=2)
-                if Functions.GetTotalGoldCountInBackpack(bp) > 0: Functions.UnloadGoldFromBackpack(bp, Functions.goldBagSerial, max_passes=2)
+                if Functions.GetTotalRareGemCountInBackpack(bp) > 0: Functions.UnloadGemsFromBackpack(bp, Functions.CraftingResourcesBag, max_passes=2)
+                if Functions.GetTotalGoldCountInBackpack(bp) > 0: Functions.UnloadGoldFromBackpack(bp, Functions.GoldBag, max_passes=2)
                 if Functions.CountTypeInContainer(Functions.pickaxeItemID, bp) < 2:
                     neededPickaxes = 2 - Functions.CountTypeInContainer(Functions.pickaxeItemID, bp)
-                    API.UseObject(Functions.pickaxeSupplyBagSerial)
+                    API.UseObject(Functions.PickaxeSupplyBag)
                     API.Pause(1.0)
                     if hasattr(API, "FindTypeAll"):
-                        bagPickaxes = API.FindTypeAll(Functions.pickaxeItemID, Functions.pickaxeSupplyBagSerial) or []
+                        bagPickaxes = API.FindTypeAll(Functions.pickaxeItemID, Functions.PickaxeSupplyBag) or []
                         for p in bagPickaxes[:neededPickaxes]:
                             API.MoveItem(p.Serial, bp, 1)
                             API.Pause(0.95)

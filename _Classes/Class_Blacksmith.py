@@ -7,7 +7,7 @@ from _Data.Data_Items import (bodItemID, ingotItemID, sewingKitItemID, tongsItem
                                scissorsItemID, craftingGumpID, bodBookSerial,
                                SMALL_BOD_GUMP_IDS,
                                LARGE_BOD_GUMP_IDS, BOD_OFFER_GUMP_IDS,
-                               CRAFTING_RESOURCES_BAG,
+                               CraftingResourcesBag,
                                clothItemIDs, boltOfClothItemIDs, leatherItemIDs,
                                hideItemIDs, CRAFT_MATERIAL_MENU_BUTTON)
 from _Data.Data_Materials import INGOT_MATERIALS, LEATHER_MATERIALS
@@ -74,11 +74,11 @@ class Class_Blacksmith(ClassBase):
             API.Pause(0.2)
 
     def HandleRepairCycle(self):
-        """Repairs every item in REPAIR_BAG_SERIAL: move it to the backpack,
+        """Repairs every item in RepairBag: move it to the backpack,
         repair it with the correct tool (Functions.RepairItem), then file it in
-        REFURBISHED_BAG_SERIAL for its owner to pick up."""
-        from _Data.Data_Items import REPAIR_BAG_SERIAL, REFURBISHED_BAG_SERIAL
-        items = Functions.GetAllContainerItems(REPAIR_BAG_SERIAL)
+        RefurbishedBag for its owner to pick up."""
+        from _Data.Data_Items import RepairBag, RefurbishedBag
+        items = Functions.GetAllContainerItems(RepairBag)
         if not items:
             return
         bp = Functions.GetBackpack()
@@ -88,7 +88,7 @@ class Class_Blacksmith(ClassBase):
             API.MoveItem(it.Serial, bp, 1)
             API.Pause(0.8)
             if Functions.RepairItem(it):
-                API.MoveItem(it.Serial, REFURBISHED_BAG_SERIAL, 1)
+                API.MoveItem(it.Serial, RefurbishedBag, 1)
                 API.Pause(0.8)
                 API.SysMsg(f"[Repair] {it.Serial} repaired -> refurbished bag", 65)
 
@@ -268,11 +268,11 @@ class Class_Blacksmith(ClassBase):
 
     def EnsureCutTailoringStockInBag(self, res_type, hue):
         """
-        If CRAFTING_RESOURCES_BAG only has uncut bolts of cloth or uncut hides of the needed hue,
+        If CraftingResourcesBag only has uncut bolts of cloth or uncut hides of the needed hue,
         pulls a stack to backpack and cuts them with scissors (0x0F9E) so cut cloth/leather is available.
         """
         bp = Functions.GetBackpack()
-        scissors = Functions.FindScissors(bp) or Functions.FindScissors(CRAFTING_RESOURCES_BAG)
+        scissors = Functions.FindScissors(bp) or Functions.FindScissors(CraftingResourcesBag)
         if not scissors:
             return False
 
@@ -283,9 +283,9 @@ class Class_Blacksmith(ClassBase):
         raw_ids = boltOfClothItemIDs if res_type == "cloth" else hideItemIDs
         for raw_id in raw_ids:
             if hasattr(API, "FindTypeAll"):
-                stacks = API.FindTypeAll(raw_id, CRAFTING_RESOURCES_BAG) or []
+                stacks = API.FindTypeAll(raw_id, CraftingResourcesBag) or []
             else:
-                single = API.FindType(raw_id, CRAFTING_RESOURCES_BAG)
+                single = API.FindType(raw_id, CraftingResourcesBag)
                 stacks = [single] if single else []
 
             for st in stacks:
@@ -306,7 +306,7 @@ class Class_Blacksmith(ClassBase):
     def PullCraftingResourceForBod(self, res_type, material_name, min_needed):
         """
         Ensures at least `min_needed` units of the required ingot/cloth/leather (matching hue)
-        are in the player's backpack, pulling from CRAFTING_RESOURCES_BAG.
+        are in the player's backpack, pulling from CraftingResourcesBag.
         """
         bp = Functions.GetBackpack()
         if res_type == "ingot":
@@ -327,15 +327,15 @@ class Class_Blacksmith(ClassBase):
             return True
 
         self.CloseCraftingGump()
-        API.UseObject(CRAFTING_RESOURCES_BAG)
+        API.UseObject(CraftingResourcesBag)
         API.Pause(0.8)
 
         pull_target = max(min_needed * 3, 40)
         for gid in candidate_ids:
             if hasattr(API, "FindTypeAll"):
-                stacks = API.FindTypeAll(gid, CRAFTING_RESOURCES_BAG) or []
+                stacks = API.FindTypeAll(gid, CraftingResourcesBag) or []
             else:
-                single = API.FindType(gid, CRAFTING_RESOURCES_BAG)
+                single = API.FindType(gid, CraftingResourcesBag)
                 stacks = [single] if single else []
 
             for st in stacks:
@@ -349,7 +349,7 @@ class Class_Blacksmith(ClassBase):
                         if current_in_bp >= min_needed:
                             return True
 
-        # If cloth/leather wasn't cut yet, try cutting bolts/hides from CRAFTING_RESOURCES_BAG
+        # If cloth/leather wasn't cut yet, try cutting bolts/hides from CraftingResourcesBag
         if res_type in ("cloth", "leather"):
             if self.EnsureCutTailoringStockInBag(res_type, hue):
                 current_in_bp = sum(Functions.CountTypeInContainer(g, bp, hue) for g in candidate_ids)
