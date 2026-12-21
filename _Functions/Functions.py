@@ -2936,9 +2936,16 @@ repair_pending_serials = set()   # serials dropped in the repair bag, awaiting r
 
 def GetItemDurability(item):
         """Current durability of an item, parsed from its OPL text ('Durability: N / M').
-        Returns None when the OPL has no durability line (item is not durable)."""
+        Requests the OPL first (NameAndProps returns name-only until the server
+        replies), waits, re-fetches the item, then parses. Returns None when the
+        OPL has no durability line (item is not durable)."""
         if item is None:
             return None
+        serial = getattr(item, "Serial", 0)
+        if serial:
+            RequestItemOPL(serial)
+            api.Pause(0.35)
+            item = FindObjectSafe(serial) or item
         m = re.search(r"Durability:\s*(\d+)\s*/\s*(\d+)",
                       GetItemFullText(item, preserve_newlines=True))
         return int(m.group(1)) if m else None
@@ -2966,6 +2973,7 @@ def HandleWornEquipment(check_interval=60.0, threshold=10):
         worn = [(layer, it) for layer, it in
                 ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS)
                 if it and (GetItemDurability(it) or 999) < threshold]
+        api.SysMsg(f"[Repair] Durability scan: {', '.join(f'{layer}={GetItemDurability(it)}' for layer, it in ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS) if it)}", 48)
         if not worn:
             return False
         api.SysMsg(f"[Repair] {len(worn)} item(s) below durability {threshold} - recalling home...", 33)
