@@ -401,7 +401,12 @@ def UnloadAutoLoot(bp=None):
             return
         by_graphic = [(12592, EARS_BAG), (12591, EARS_BAG), (9908, DRAGON_SCALES_BAG),
                       (2545, FRIDGE_BAG), (5356, TREASURE_MAP_BAG),
-                      (7163, FRIDGE_BAG), (3903, FRIDGE_BAG)]
+                      (7163, FRIDGE_BAG), (3903, FRIDGE_BAG),
+                      (3885, CRAFTING_RESOURCES_BAG), (3873, CRAFTING_RESOURCES_BAG),
+                      (3865, CRAFTING_RESOURCES_BAG), (3862, CRAFTING_RESOURCES_BAG),
+                      (3861, CRAFTING_RESOURCES_BAG), (3856, CRAFTING_RESOURCES_BAG),
+                      (3877, CRAFTING_RESOURCES_BAG), (3878, CRAFTING_RESOURCES_BAG),
+                      (3859, CRAFTING_RESOURCES_BAG)]
         for graphic, bag_serial in by_graphic:
             if not FindObjectSafe(bag_serial):
                 continue
