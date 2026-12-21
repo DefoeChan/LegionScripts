@@ -2986,6 +2986,12 @@ def HandleWornEquipment(check_interval=60.0, threshold=10):
         api.SysMsg(f"[Repair] {len(worn)} item(s) below durability {threshold} - recalling home...", 33)
         if not RecallHomeUsingBook():
             return False
+        # Recall lands outside the house - walk into the drop-off (bag range)
+        # before unloading, or MoveItem fails out of range.
+        PathfindToHomeCoord(timeout_sec=25.0)
+        if not AtHomeUnloadSpot():
+            api.SysMsg("[Repair] NOT on the home unload spot - will retry next scan.", 33)
+            return False
         for layer, it in worn:
             UnEquipItemSafe(it.Serial)
             api.Pause(0.5)
