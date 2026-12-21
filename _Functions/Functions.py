@@ -2928,9 +2928,9 @@ def HandleCombatOverweightRecall(instance, force=False):
 # REPAIR_BAG_SERIAL. The Blacksmith repairs it (tool -> crafting gump -> Repair
 # Item button 42 -> target) and files it in REFURBISHED_BAG_SERIAL, where the
 # owner re-equips it (checked every 60s). See Class_Blacksmith.HandleRepairCycle.
-EQUIP_LAYERS = ("RightHand", "LeftHand", "Head", "Neck", "Chest", "Sleeves",
-                "Gloves", "Leggings", "Footwear", "Bracelet", "Ring", "Talisman",
-                "Robe", "Earrings", "Sash", "Belt", "Shirt", "Skirt", "Back")
+# Only slots whose items can wear out. Indestructible (no durability):
+# Bracelet, Back, Earrings, Footwear, Ring, Robe, Shirt, Skirt, Sleeves, Talisman.
+EQUIP_LAYERS = ["RightHand", "LeftHand", "Head", "Neck", "Chest", "Gloves", "Leggings", "Sash", "Belt"]
 repair_pending_serials = set()   # serials dropped in the repair bag, awaiting refurbishment
 
 
