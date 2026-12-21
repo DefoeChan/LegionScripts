@@ -42,6 +42,9 @@ X,Y  or  X,Y,Z              <- one waypoint per line; Z is optional (only a real
 - `API.py`: Interface for the TazUO client.
 - `LegionScripts.csproj`: Project configuration.
 
+## Durability / Repair Cycle
+`Functions.HandleWornEquipment()` (every 60s, all classes): equipped item with durability < 10 (parsed from OPL `Durability: N / M`) -> recall home, unequip, drop in repair bag `0x40E09C76`, serial remembered. `Class_Blacksmith.HandleRepairCycle()` (priority in its loop): repair-bag item -> backpack -> correct tool (Fletcher's Tool for bows, Tongs for metal, Sewing Kit otherwise) -> crafting gump `0x38920ABD` -> Repair Item button 42 -> target item -> refurbished bag `0x40E09C6D`. `Functions.CheckRefurbishedBag()` (every 60s): re-equip remembered serials from the refurbished bag.
+
 ### `_Data/` (Configuration & Data)
 - `Data_Config.py`: Global configuration settings (timers, serials, etc.).
 - `Data_Items.py`: Item IDs for crafting, mining, and BODs.

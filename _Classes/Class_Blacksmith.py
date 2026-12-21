@@ -59,6 +59,9 @@ class Class_Blacksmith(ClassBase):
                 API.Pause(1.0)
                 continue
 
+            # --- PRIORITY: Repair worn gear from the repair bag ---
+            self.HandleRepairCycle()
+
             # --- PRIORITY: Restocking cycle every 5 minutes ---
             if Functions.CheckTimer('blacksmithStockTimer'):
                 self.HandleRestockCycle()
@@ -69,6 +72,25 @@ class Class_Blacksmith(ClassBase):
                 self.HandleBodAutomation()
 
             API.Pause(0.2)
+
+    def HandleRepairCycle(self):
+        """Repairs every item in REPAIR_BAG_SERIAL: move it to the backpack,
+        repair it with the correct tool (Functions.RepairItem), then file it in
+        REFURBISHED_BAG_SERIAL for its owner to pick up."""
+        from _Data.Data_Items import REPAIR_BAG_SERIAL, REFURBISHED_BAG_SERIAL
+        items = Functions.GetAllContainerItems(REPAIR_BAG_SERIAL)
+        if not items:
+            return
+        bp = Functions.GetBackpack()
+        for it in items:
+            if API.StopRequested or not botActive or API.Player.IsDead:
+                break
+            API.MoveItem(it.Serial, bp, 1)
+            API.Pause(0.8)
+            if Functions.RepairItem(it):
+                API.MoveItem(it.Serial, REFURBISHED_BAG_SERIAL, 1)
+                API.Pause(0.8)
+                API.SysMsg(f"[Repair] {it.Serial} repaired -> refurbished bag", 65)
 
     def HandleRestockCycle(self):
         """

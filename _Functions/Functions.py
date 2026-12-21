@@ -2921,3 +2921,125 @@ def HandleCombatOverweightRecall(instance, force=False):
                 api.SysMsg("Combat: Recall home FAILED - will retry on the next tick.", 33)
                 return False
         return True
+
+
+# --- Durability / repair cycle ---
+# Equipped gear with durability < 10 is recalled home, unequipped and dropped in
+# REPAIR_BAG_SERIAL. The Blacksmith repairs it (tool -> crafting gump -> Repair
+# Item button 42 -> target) and files it in REFURBISHED_BAG_SERIAL, where the
+# owner re-equips it (checked every 60s). See Class_Blacksmith.HandleRepairCycle.
+EQUIP_LAYERS = ("RightHand", "LeftHand", "Head", "Neck", "Chest", "Sleeves",
+                "Gloves", "Leggings", "Footwear", "Bracelet", "Ring", "Talisman",
+                "Robe", "Earrings", "Sash", "Belt", "Shirt", "Skirt", "Back")
+repair_pending_serials = set()   # serials dropped in the repair bag, awaiting refurbishment
+
+
+def GetItemDurability(item):
+        """Current durability of an item, parsed from its OPL text ('Durability: N / M').
+        Returns None when the OPL has no durability line (item is not durable)."""
+        if item is None:
+            return None
+        m = re.search(r"Durability:\s*(\d+)\s*/\s*(\d+)",
+                      GetItemFullText(item, preserve_newlines=True))
+        return int(m.group(1)) if m else None
+
+
+def GetEquippedItems():
+        """All currently worn items, one per equip layer (deduped by serial)."""
+        seen, out = set(), []
+        for layer in EQUIP_LAYERS:
+            item = FindLayerItem(layer)
+            if item and getattr(item, "Serial", 0) and item.Serial not in seen:
+                seen.add(item.Serial)
+                out.append(item)
+        return out
+
+
+def HandleWornEquipment(check_interval=60.0, threshold=10):
+        """Throttled durability scan. Any equipped item with durability < threshold:
+        recall home, unequip it, drop it in the repair bag, and remember its serial
+        so CheckRefurbishedBag() can re-equip it once the Blacksmith repairs it.
+        Returns True when something was sent for repair."""
+        if not CheckTimer('wornEquipTimer'):
+            return False
+        SetTimer('wornEquipTimer', check_interval)
+        worn = [(layer, it) for layer, it in
+                ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS)
+                if it and (GetItemDurability(it) or 999) < threshold]
+        if not worn:
+            return False
+        api.SysMsg(f"[Repair] {len(worn)} item(s) below durability {threshold} - recalling home...", 33)
+        if not RecallHomeUsingBook():
+            return False
+        for layer, it in worn:
+            UnEquipItemSafe(it.Serial)
+            api.Pause(0.5)
+            api.MoveItem(it.Serial, REPAIR_BAG_SERIAL, 1)
+            repair_pending_serials.add(it.Serial)
+            api.Pause(0.5)
+            api.SysMsg(f"[Repair] {layer}: {it.Serial} -> repair bag", 65)
+        return True
+
+
+def CheckRefurbishedBag(check_interval=60.0):
+        """Every 60s: pull any repaired item (serials remembered by
+        HandleWornEquipment) out of the refurbished bag and equip it."""
+        if not CheckTimer('refurbishedTimer'):
+            return
+        SetTimer('refurbishedTimer', check_interval)
+        if not repair_pending_serials:
+            return
+        bp = GetBackpack()
+        for it in GetAllContainerItems(REFURBISHED_BAG_SERIAL):
+            if it.Serial in repair_pending_serials:
+                api.MoveItem(it.Serial, bp, 1)
+                api.Pause(0.5)
+                EquipItemSafe(it.Serial)
+                repair_pending_serials.discard(it.Serial)
+                api.SysMsg(f"[Repair] Refurbished item re-equipped: {it.Serial}", 65)
+
+
+def RepairToolForItem(item):
+        """(tool graphic, supply bag serial) for the item's craft: bows/crossbows
+        -> Fletcher's Tool, metal (platemail/weapons/shields) -> Tongs, else
+        (cloth/leather) -> Sewing Kit. Classified from the item's OPL name text."""
+        name = GetItemFullText(item, preserve_newlines=True).lower()
+        if "bow" in name or "crossbow" in name:
+            return fletchingToolItemID, fletchingToolBagSerial
+        if any(k in name for k in ("platemail", "chainmail", "ringmail", "axe", "sword",
+                                   "mace", "dagger", "hammer", "spear", "shield", "war fork",
+                                   "halberd", "katana", "kryss", "scimitar")):
+            return tongsItemID, smithHammerBagSerial
+        return sewingKitItemID, sewingKitBagSerial
+
+
+def RepairItem(item):
+        """Repair one item already in the backpack: open its craft menu with the
+        correct tool, click Repair Item (42), target the item. Caller moves the
+        item into REFURBISHED_BAG_SERIAL afterwards."""
+        tool_id, supply_bag = RepairToolForItem(item)
+        tool = api.FindType(tool_id, GetBackpack())
+        if not tool:
+            spare = api.FindType(tool_id, supply_bag)
+            if spare:
+                api.MoveItem(spare.Serial, GetBackpack(), 1)
+                api.Pause(0.8)
+                tool = api.FindType(tool_id, GetBackpack())
+        if not tool:
+            api.SysMsg(f"[Repair] No tool ({hex(tool_id)}) for {item.Serial} - skipping", 33)
+            return False
+        api.CancelTarget()
+        api.UseObject(tool.Serial)
+        if not api.WaitForGump(craftingGumpID, 3.0):
+            return False
+        api.ReplyGump(CRAFT_REPAIR_ITEM_BUTTON, craftingGumpID)
+        api.Pause(0.5)
+        if hasattr(api, "WaitForTarget"):
+            api.WaitForTarget(3.0)
+        else:
+            api.Pause(1.0)
+        api.Target(item.Serial)
+        api.Pause(1.5)
+        if api.HasGump(craftingGumpID):
+            api.CloseGump(craftingGumpID)
+        return True

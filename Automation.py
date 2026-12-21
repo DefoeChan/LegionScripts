@@ -407,6 +407,14 @@ def main():
                     Functions.CheckRewardToken()   # announce reward tokens found in the backpack in guild channel (throttled to 10 min internally)
                 except Exception as re_:
                     LogError(f"CheckRewardToken: {re_}")
+                try:
+                    Functions.HandleWornEquipment()   # durability < 10: recall home, unequip, drop in repair bag (throttled to 60s)
+                except Exception as we_:
+                    LogError(f"HandleWornEquipment: {we_}")
+                try:
+                    Functions.CheckRefurbishedBag()   # re-equip repaired items from the refurbished bag (throttled to 60s)
+                except Exception as rb_:
+                    LogError(f"CheckRefurbishedBag: {rb_}")
                 API.Pause(0.2)
             except Exception as e:
                 LogError(f"{role.name} main_loop: {e}")
