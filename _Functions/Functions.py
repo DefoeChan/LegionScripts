@@ -2980,7 +2980,7 @@ def HandleWornEquipment(check_interval=60.0, threshold=10):
             d = GetItemDurability(it)
             if d is not None and d < threshold:
                 worn.append((layer, it))
-        api.SysMsg(f"[Repair] Durability scan: {', '.join(f'{layer}={GetItemDurability(it)}' for layer, it in ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS) if it)}", 48)
+        api.SysMsg(f"[Repair] Durability scan: {', '.join(f'{layer}={GetItemDurability(it) if it else chr(45)}' for layer, it in ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS))}", 48)
         if not worn:
             return False
         api.SysMsg(f"[Repair] {len(worn)} item(s) below durability {threshold} - recalling home...", 33)
