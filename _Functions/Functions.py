@@ -2974,7 +2974,7 @@ def HandleWornEquipment(check_interval=60.0, threshold=10):
         SetTimer('wornEquipTimer', check_interval)
         worn = [(layer, it) for layer, it in
                 ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS)
-                if it and (GetItemDurability(it) or 999) < threshold]
+                if it and ((d := GetItemDurability(it)) is not None and d < threshold)]
         api.SysMsg(f"[Repair] Durability scan: {', '.join(f'{layer}={GetItemDurability(it)}' for layer, it in ((layer, FindLayerItem(layer)) for layer in EQUIP_LAYERS) if it)}", 48)
         if not worn:
             return False
