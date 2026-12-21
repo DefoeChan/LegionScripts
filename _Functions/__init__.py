@@ -1,4 +1,4 @@
-"""_Utils package - no import-time side effects.
+"""_Functions package - no import-time side effects.
 
 TazUO's scripting engine injects the real game API object into the Python
 builtins of every script (ScriptFile.cs:

@@ -1,0 +1,72 @@
+# Class: Cook
+# Source of truth: Google Sheet 'Ultima Online', tab 'Class - Cook'
+# Edit the sheet, then re-sync. Do not hand-edit this file.
+
+[ELITE]
+Skills:
+  Cooking: 100
+  Inscription: 100
+  Magery: 120
+  Necromancy: 100
+  Meditation: 100
+  Alchemy: 100
+  Poisoning: 100
+Stats:
+  Strength: 95
+  Dexterity: 10
+  Intelligence: 125
+
+[ARMY]
+Skills:
+  Cooking: 30
+  Inscription: 40
+  Magery: 40
+  Necromancy: 40
+  Meditation: 100
+  Alchemy: 25
+  Poisoning: 0
+Stats:
+  Strength: 95
+  Dexterity: 10
+  Intelligence: 125
+
+[ROOKIE]
+Skills:
+  Cooking: 30
+  Inscription: 40
+  Magery: 40
+  Necromancy: 40
+  Meditation: 0
+  Alchemy: 0
+  Poisoning: 0
+Stats:
+  Strength: 90
+  Dexterity: 10
+  Intelligence: 125
+
+[GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
+  Right Hand: <empty>
+  Left Hand: <empty>
+  Footwear: <empty>
+  Bracelet: <empty>
+  Ring: <empty>
+  Talisman: <empty>
+  Robe: <empty>
+  Earrings: <empty>
+  Sash: <empty>
+  Belt: <empty>
+  Shirt: <empty>
+  Skirt: <empty>
+  Back: Cloak
+
+[BACKPACK]  # restock from Castle bags before hunting/farming
+  Reagents: 20
+  Bandages: 0
+  Arrows: 0
+  Bolts: 0
+  Meat: 0
+  Apple: 0
+
+[GEAR PROPERTY TOTALS]  # target sums across ALL gear
+  Lower Reagent Cost: 100%
+  Lower Mana Cost: 40%

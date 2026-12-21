@@ -1,7 +1,7 @@
-from _Roles.Role_Mage import Role_Mage
+from _Classes.Class_Mage import Class_Mage
 
 
-class Role_DiscordMage(Role_Mage):
+class Class_DiscordMage(Class_Mage):
     """
     Discord Mage = full Mage behavior (kiting combat + rail walking) with the
     Discordance / Peacemaking debuff step enabled before the spell rotation.

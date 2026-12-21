@@ -1,8 +1,8 @@
 import time
 from collections import deque
 
-from _Roles.Role_Base import RoleBase
-from _Roles.Role_RailWalker import Role_RailWalker
+from _Classes.Class_Base import ClassBase
+from _Functions.RailWalker import RailWalker
 
 # ML-era magery spells reach 10 tiles. Engage from there instead of closing in
 # to MAGE_MAX_CAST_DIST (8); ArcherTamer keeps its own hold distance.
@@ -15,10 +15,10 @@ MAGE_SPELL_RANGE = 10
 MAGE_BACKOFF_TRIGGER_DIST = 1   # Chebyshev tiles; 1 = directly adjacent (m.Distance <= 1)
 MAGE_BACKOFF_STEP = 3           # tiles stepped back when we do back off
 from _Data.Data_Items import instruments
-import _Utils.Utils as Utils
+import _Functions.Functions as Functions
 
 
-class Role_Mage(RoleBase):
+class Class_Mage(ClassBase):
     """
     Ranged Mage:
     - Kites enemies (never uses WarMode / API.Attack(), so the client never
@@ -28,13 +28,13 @@ class Role_Mage(RoleBase):
       holds at MAGE_SPELL_RANGE (10) to cast Honor, debuffs and offensive
       spells safely from range.
     - Walks the facet rail whenever no hostile mobs are around (delegated to
-      Role_RailWalker, same as the Knight).
+      RailWalker, same as the Knight).
 
-    Role_DiscordMage subclasses this and flips is_discord_mage = True to add
+    Class_DiscordMage subclasses this and flips is_discord_mage = True to add
     the Discordance / Peacemaking debuff step before the spell rotation.
     """
 
-    # Flipped to True by Role_DiscordMage
+    # Flipped to True by Class_DiscordMage
     is_discord_mage = False
 
     # Roles can opt out of kiting entirely (kites_enemies = False), or suppress
@@ -76,10 +76,10 @@ class Role_Mage(RoleBase):
         self._corpseAttemptPos = None   # corpse pos we are currently trying to reach
         self._corpseAttemptStart = 0.0  # ts we started trying to reach it
 
-        # Rail walking (delegated to Role_RailWalker)
-        self.rail_walker = Role_RailWalker(api, self)
+        # Rail walking (delegated to RailWalker)
+        self.rail_walker = RailWalker(api, self)
 
-        # Attributes expected by Utils.HandleCombatOverweightRecall via hasattr()
+        # Attributes expected by Functions.HandleCombatOverweightRecall via hasattr()
         self.activeWaypoints = []
         self.activeAreaName = ""
         self.currentWaypointIndex = -1
@@ -99,11 +99,11 @@ class Role_Mage(RoleBase):
 
         # 1. Self heal / cure / pet care (always available, even out of combat)
         self.HandleMageHealing()
-        Utils.HandleHealing()
-        Utils.HandlePetHealing()
+        Functions.HandleHealing()
+        Functions.HandlePetHealing()
 
         # 2. Overweight recall check - if we recall home, skip this tick
-        if Utils.HandleCombatOverweightRecall(self):
+        if Functions.HandleCombatOverweightRecall(self):
             self.api.Pause(0.5)
             return
 
@@ -111,20 +111,20 @@ class Role_Mage(RoleBase):
         #     one of their pets) is swinging at us - e.g. after a manual misclick -
         #     recall home. Pets do not follow player recalls, so the distance resets
         #     and it calms down; GetAggressiveMobs will never re-target it anyway.
-        if Utils.GetProtectedAggressors():
+        if Functions.GetProtectedAggressors():
             now = time.time()
             if now - self._petFrenzyRecallAt > 60.0:
                 self._petFrenzyRecallAt = now
                 self.api.SysMsg("Mage: a friendly (guild char/pet) is attacking me! Emergency recall to break the loop.", 29)
-                Utils.SetWarModeSafe(False)
+                Functions.SetWarModeSafe(False)
                 self.api.CancelTarget()
                 self.lastTargetSerial = 0
-                if Utils.HandleCombatOverweightRecall(self, force=True):
+                if Functions.HandleCombatOverweightRecall(self, force=True):
                     self.api.Pause(0.5)
                     return
 
         # 3. Combat vs. Rail Walking
-        mobs = Utils.GetAggressiveMobs()
+        mobs = Functions.GetAggressiveMobs()
         self._updateMobWatch(mobs)
         if len(mobs) > 0 or self._corpseQueue:
             if len(mobs) > 0 and not self.wasInCombat:
@@ -173,7 +173,7 @@ class Role_Mage(RoleBase):
         now = time.time()
         if now < self._meditateGiveUpUntil:
             return False
-        if Utils.GetSkill('Meditation') < 1.0:
+        if Functions.GetSkill('Meditation') < 1.0:
             return False   # no Meditation skill: standing still would regen nothing
 
         if self._meditateStartedAt == 0.0:
@@ -185,7 +185,7 @@ class Role_Mage(RoleBase):
             except Exception:
                 pass
             self.api.CancelTarget()
-            Utils.SetWarModeSafe(False)
+            Functions.SetWarModeSafe(False)
             self.api.SysMsg("Mage: Mana below 90% - holding to meditate.", 33)
 
         # Explicitly use the Meditation skill (re-triggered every 30s in case
@@ -212,7 +212,7 @@ class Role_Mage(RoleBase):
 
     def ForgetCorpseMemory(self):
         """Drop ALL memorized fight/loot positions (corpse queue, dead-mob watch,
-        no-LOS tracking, target hold). Called by Utils.HandleCombatOverweight-
+        no-LOS tracking, target hold). Called by Functions.HandleCombatOverweight-
         Recall once a home recall is confirmed: those corpses are back in the
         hunting area, and stale watch entries would otherwise get re-queued as
         unreachable loot when their serials vanish from the aggro scan."""
@@ -250,7 +250,7 @@ class Role_Mage(RoleBase):
         for s in [s for s in self._mobWatch if s not in seen]:
             x, y, _ = self._mobWatch[s]
             try:
-                obj = Utils.FindObjectSafe(s)
+                obj = Functions.FindObjectSafe(s)
             except Exception:
                 obj = None
             if obj is not None and not getattr(obj, "IsDead", False):
@@ -292,10 +292,10 @@ class Role_Mage(RoleBase):
 
         px, py = int(self.api.Player.X), int(self.api.Player.Y)
         idx = min(range(len(self._corpseQueue)),
-                  key=lambda i: Utils.Distance(px, py,
+                  key=lambda i: Functions.Distance(px, py,
                                                self._corpseQueue[i][0], self._corpseQueue[i][1]))
         cx, cy = self._corpseQueue[idx]
-        dist = Utils.Distance(px, py, cx, cy)
+        dist = Functions.Distance(px, py, cx, cy)
 
         if dist <= 2:
             # Standing on the corpse: give autoloot a moment, then move on
@@ -317,7 +317,7 @@ class Role_Mage(RoleBase):
             self._corpseAttemptPos = None
             self.api.SysMsg(f"Mage: corpse at ({cx},{cy}) unreachable - dropping it.", 33)
         else:
-            Utils.RunToTile(cx, cy)
+            Functions.RunToTile(cx, cy)
         return True
 
     def _HoldForPetCare(self):
@@ -341,7 +341,7 @@ class Role_Mage(RoleBase):
         - Holds at 6-10 tiles to cast Honor, debuffs, and offensive spells safely from range.
         - Loots queued corpses only once the area is clear (see _HandleCorpseLooting).
         """
-        mobs = Utils.GetAggressiveMobs()
+        mobs = Functions.GetAggressiveMobs()
         self._updateMobWatch(mobs)
         if self._HandleCorpseLooting(mobs):
             return
@@ -356,7 +356,7 @@ class Role_Mage(RoleBase):
         #    kites_enemies = False, or suppress the back-off per tick via
         #    _HoldForPetCare() (the Tamer holds beside the pet while bandaging it).
         if self.kites_enemies and not self._HoldForPetCare():
-            is_retreating = Utils.KiteFromEnemies(
+            is_retreating = Functions.KiteFromEnemies(
                 mobs,
                 min_safe_dist=MAGE_BACKOFF_TRIGGER_DIST,
                 max_cast_dist=self.spell_range,
@@ -383,7 +383,7 @@ class Role_Mage(RoleBase):
         # whichever mob is momentarily closer/weaker.
         held = None
         if self.lastTargetSerial:
-            ignUntil = Utils.tempIgnore.get(self.lastTargetSerial, 0.0)
+            ignUntil = Functions.tempIgnore.get(self.lastTargetSerial, 0.0)
             if now0 >= ignUntil:
                 held = next((m for m in mobs if m.Serial == self.lastTargetSerial), None)
 
@@ -409,7 +409,7 @@ class Role_Mage(RoleBase):
         else:
             if targetToAttack.Distance > self.spell_range:
                 if now0 - self.chaseStartTime > 10.0:
-                    Utils.tempIgnore[targetToAttack.Serial] = now0 + 15.0
+                    Functions.tempIgnore[targetToAttack.Serial] = now0 + 15.0
                     self.lastTargetSerial = 0
                     return
             else:
@@ -429,21 +429,21 @@ class Role_Mage(RoleBase):
         if not has_los:
             first = self._noLosSince.setdefault(targetToAttack.Serial, now)
             if now - first > 10.0:
-                Utils.tempIgnore[targetToAttack.Serial] = now + 20.0
+                Functions.tempIgnore[targetToAttack.Serial] = now + 20.0
                 self._noLosSince.pop(targetToAttack.Serial, None)
                 self.lastTargetSerial = 0
                 self.api.CancelTarget()
                 return
-            Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
+            Functions.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
         self._noLosSince.pop(targetToAttack.Serial, None)
 
         # 4. Always Honor the target first if it is at full health
-        Utils.TryHonorFullHealthTarget(targetToAttack)
+        Functions.TryHonorFullHealthTarget(targetToAttack)
 
         # 5. Move closer ONLY if target is beyond spell range (self.spell_range)
         if targetToAttack.Distance > self.spell_range:
-            Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
+            Functions.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
         # 6. Discordance / Peacemaking debuff if Discord Mage
@@ -451,21 +451,21 @@ class Role_Mage(RoleBase):
             self.TryBardDebuffTarget(targetToAttack)
 
         # 7. Defensive / utility buffs (Attune Weapon)
-        spellweaving = Utils.GetSkill('Spellweaving')
+        spellweaving = Functions.GetSkill('Spellweaving')
         mana = getattr(self.api.Player, "Mana", 100)
-        if spellweaving >= 50.0 and mana >= 24 and Utils.CheckTimer('attuneWeaponTimer'):
+        if spellweaving >= 50.0 and mana >= 24 and Functions.CheckTimer('attuneWeaponTimer'):
             self.api.CancelTarget()
             self.api.CastSpell('Attune Weapon')
-            Utils.SetTimer('attuneWeaponTimer', 60.0)
-            Utils.SetTimer('mageCastTimer', 1.5)
+            Functions.SetTimer('attuneWeaponTimer', 60.0)
+            Functions.SetTimer('mageCastTimer', 1.5)
             return
 
         # 8. Offensive spell rotation from safe ranged distance
-        if not Utils.CheckTimer('mageCastTimer'):
+        if not Functions.CheckTimer('mageCastTimer'):
             return
 
-        magery = Utils.GetSkill('Magery')
-        necro = Utils.GetSkill('Necromancy')
+        magery = Functions.GetSkill('Magery')
+        necro = Functions.GetSkill('Necromancy')
         nearbyCount = sum(1 for m in mobs if m.Distance <= 2)
 
         # Energy Bolt experiment (mage-combat branch): Energy Bolt is the main
@@ -475,7 +475,7 @@ class Role_Mage(RoleBase):
         if necro >= 60.0 and nearbyCount >= 2 and mana >= 23:
             self.api.CancelTarget()
             self.api.CastSpell('Wither')
-            Utils.SetTimer('mageCastTimer', 2.2)
+            Functions.SetTimer('mageCastTimer', 2.2)
         elif magery >= 60.0 and mana >= 20:
             self._CastTargetedSpell('Energy Bolt', targetToAttack.Serial, 2.5, 2.1)
 
@@ -497,7 +497,7 @@ class Role_Mage(RoleBase):
             self.api.Target(serial)
             self._castFailSerial = 0
             self._castFailCount = 0
-            Utils.SetTimer('mageCastTimer', cast_delay)
+            Functions.SetTimer('mageCastTimer', cast_delay)
             return True
 
         # Acquisition timed out - count consecutive failures per serial
@@ -506,9 +506,9 @@ class Role_Mage(RoleBase):
         else:
             self._castFailSerial = serial
             self._castFailCount = 1
-        Utils.SetTimer('mageCastTimer', cast_delay)
+        Functions.SetTimer('mageCastTimer', cast_delay)
         if self._castFailCount >= 3:
-            Utils.tempIgnore[serial] = now + 15.0
+            Functions.tempIgnore[serial] = now + 15.0
             self._castFailSerial = 0
             self._castFailCount = 0
             self.lastTargetSerial = 0
@@ -525,15 +525,15 @@ class Role_Mage(RoleBase):
         now = time.time()
         if target.Serial in self.discordedTargets and now < self.discordedTargets[target.Serial]:
             return False
-        if not Utils.CheckTimer('bardDebuffTimer'):
+        if not Functions.CheckTimer('bardDebuffTimer'):
             return False
 
-        disc_skill = Utils.GetSkill('Discordance')
-        peace_skill = Utils.GetSkill('Peacemaking')
+        disc_skill = Functions.GetSkill('Discordance')
+        peace_skill = Functions.GetSkill('Peacemaking')
         if disc_skill < 50.0 and peace_skill < 50.0:
             return False
 
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         instrument = None
         for inst_id in instruments:
             found = self.api.FindType(inst_id, bp)
@@ -557,7 +557,7 @@ class Role_Mage(RoleBase):
                 else:
                     self.api.Target(target.Serial)
         self.discordedTargets[target.Serial] = now + 20.0
-        Utils.SetTimer('bardDebuffTimer', 6.0)
+        Functions.SetTimer('bardDebuffTimer', 6.0)
         self.api.Pause(0.25)
         return True
 
@@ -566,12 +566,12 @@ class Role_Mage(RoleBase):
     # ------------------------------------------------------------------ #
     def HandleMageHealing(self):
         """Handles self-cure and self-healing for Mage / Discord Mage roles."""
-        if not Utils.CheckTimer('mageHealTimer'):
+        if not Functions.CheckTimer('mageHealTimer'):
             return False
 
-        magery = Utils.GetSkill('Magery')
-        spirit_speak = Utils.GetSkill('Spirit Speak')
-        spellweaving = Utils.GetSkill('Spellweaving')
+        magery = Functions.GetSkill('Magery')
+        spirit_speak = Functions.GetSkill('Spirit Speak')
+        spellweaving = Functions.GetSkill('Spellweaving')
         hits = getattr(self.api.Player, "Hits", 100)
         hits_max = getattr(self.api.Player, "HitsMax", 100)
         mana = getattr(self.api.Player, "Mana", 100)
@@ -581,7 +581,7 @@ class Role_Mage(RoleBase):
             self.api.CastSpell('Cure')
             if self.api.WaitForTarget(timeout=2.0):
                 self.api.TargetSelf()
-            Utils.SetTimer('mageHealTimer', 2.0)
+            Functions.SetTimer('mageHealTimer', 2.0)
             return True
 
         if hits < (hits_max * 0.70):
@@ -590,21 +590,21 @@ class Role_Mage(RoleBase):
                 self.api.CastSpell('Greater Heal')
                 if self.api.WaitForTarget(timeout=2.2):
                     self.api.TargetSelf()
-                Utils.SetTimer('mageHealTimer', 2.2)
+                Functions.SetTimer('mageHealTimer', 2.2)
                 return True
             elif spirit_speak >= 50.0 and mana >= 10:
                 self.api.CancelTarget()
                 self.api.CastSpell('Spirit Speak')
-                Utils.SetTimer('mageHealTimer', 2.5)
+                Functions.SetTimer('mageHealTimer', 2.5)
                 return True
 
-        if spellweaving >= 50.0 and hits < (hits_max * 0.90) and mana >= 24 and Utils.CheckTimer('giftOfRenewalTimer'):
+        if spellweaving >= 50.0 and hits < (hits_max * 0.90) and mana >= 24 and Functions.CheckTimer('giftOfRenewalTimer'):
             self.api.CancelTarget()
             self.api.CastSpell('Gift of Renewal')
             if self.api.WaitForTarget(timeout=2.0):
                 self.api.TargetSelf()
-            Utils.SetTimer('giftOfRenewalTimer', 30.0)
-            Utils.SetTimer('mageHealTimer', 1.8)
+            Functions.SetTimer('giftOfRenewalTimer', 30.0)
+            Functions.SetTimer('mageHealTimer', 1.8)
             return True
 
         return False

@@ -1,16 +1,16 @@
-from _Roles.Role_Base import RoleBase
-import _Utils.Utils as Utils
+from _Classes.Class_Base import ClassBase
+import _Functions.Functions as Functions
 import time
 from _Data.Data_Items import *
 from _Data.Data_Config import MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST, chivHealCooldownSec
-from _Roles.Role_RailWalker import Role_RailWalker
+from _Functions.RailWalker import RailWalker
 
 BOW_RANGE = 10.0        # max bow range in tiles
 CHASE_TIMEOUT = 10.0    # seconds to chase a target out of range before ignoring it
 AMMO_WARN_COOLDOWN = 120.0
 
 
-class Role_ArcherTamer(RoleBase):
+class Class_ArcherTamer(ClassBase):
     def __init__(self, api):
         super().__init__(api)
         self.name = "Archer Tamer"
@@ -22,10 +22,10 @@ class Role_ArcherTamer(RoleBase):
         self.wasInCombat = False
         self._ammoWarnAt = 0.0
 
-        # Rail walking (delegated to Role_RailWalker)
-        self.rail_walker = Role_RailWalker(api, self)
+        # Rail walking (delegated to RailWalker)
+        self.rail_walker = RailWalker(api, self)
 
-        # Attributes expected by Utils.HandleCombatOverweightRecall via hasattr()
+        # Attributes expected by Functions.HandleCombatOverweightRecall via hasattr()
         self.activeWaypoints = []
         self.activeAreaName = ""
         self.currentWaypointIndex = -1
@@ -47,32 +47,32 @@ class Role_ArcherTamer(RoleBase):
 
         # 1. Chivalry heal (Cleanse by Fire / Close Wounds) + bandages + pet
         self.HandleChivalryHealing()
-        Utils.HandleHealing()
-        Utils.HandlePetHealing()
+        Functions.HandleHealing()
+        Functions.HandlePetHealing()
 
         # 2. Overweight recall check - if we recall home, skip this tick
-        if Utils.HandleCombatOverweightRecall(self):
+        if Functions.HandleCombatOverweightRecall(self):
             self.api.Pause(0.5)
             return
 
         # 3a. Emergency break: a PROTECTED mobile (own pet, guild char or its
         #     pet) is swinging at us - e.g. after a manual misclick. Recall home
         #     to reset the distance and calm it down.
-        if Utils.GetProtectedAggressors():
+        if Functions.GetProtectedAggressors():
             now = time.time()
             if now - self._petFrenzyRecallAt > 60.0:
                 self._petFrenzyRecallAt = now
                 self.api.SysMsg("Archer Tamer: a friendly (guild char/pet) is attacking me! Emergency recall to break the loop.", 29)
-                Utils.SetWarModeSafe(False)
+                Functions.SetWarModeSafe(False)
                 self.api.CancelTarget()
                 self.lastTargetSerial = 0
-                if Utils.HandleCombatOverweightRecall(self, force=True):
+                if Functions.HandleCombatOverweightRecall(self, force=True):
                     self.api.Pause(0.5)
                     return
 
         # 3. Combat vs. Rail Walking
-        mobs = Utils.GetAggressiveMobs()
-        if len(mobs) > 0 or not Utils.CheckTimer('lootWaitTimer'):
+        mobs = Functions.GetAggressiveMobs()
+        if len(mobs) > 0 or not Functions.CheckTimer('lootWaitTimer'):
             if not self.wasInCombat:
                 self.wasInCombat = True
                 self.api.SysMsg('Archer Tamer: Combat engaged!', 33)
@@ -89,7 +89,7 @@ class Role_ArcherTamer(RoleBase):
     # ------------------------------------------------------------------ #
     def HandleChivalryHealing(self):
         """Cleanse by Fire when poisoned, Close Wounds below threshold."""
-        if Utils.GetSkill('Chivalry') < 30.0 or not Utils.CheckTimer('chivHealTimer'):
+        if Functions.GetSkill('Chivalry') < 30.0 or not Functions.CheckTimer('chivHealTimer'):
             return False
 
         if self.api.Player.IsPoisoned and self.api.Player.Mana >= 10:
@@ -97,11 +97,11 @@ class Role_ArcherTamer(RoleBase):
             self.api.CastSpell('Cleanse by Fire')
             if self.api.WaitForTarget(timeout=2.0):
                 self.api.TargetSelf()
-                Utils.SetTimer('chivHealTimer', chivHealCooldownSec)
+                Functions.SetTimer('chivHealTimer', chivHealCooldownSec)
                 self.api.Pause(0.35)
                 return True
 
-        healingSkill = Utils.GetSkill('Healing')
+        healingSkill = Functions.GetSkill('Healing')
         hits_max = getattr(self.api.Player, "HitsMax", 100)
         # Close Wounds at <= 70% HP if bandaging, or <= 85% HP on Chivalry alone
         healThreshold = (hits_max * 0.70) if healingSkill >= 30.0 else (hits_max * 0.85)
@@ -111,7 +111,7 @@ class Role_ArcherTamer(RoleBase):
             self.api.CastSpell('Close Wounds')
             if self.api.WaitForTarget(timeout=2.0):
                 self.api.TargetSelf()
-                Utils.SetTimer('chivHealTimer', chivHealCooldownSec)
+                Functions.SetTimer('chivHealTimer', chivHealCooldownSec)
                 self.api.Pause(0.35)
                 return True
 
@@ -121,16 +121,16 @@ class Role_ArcherTamer(RoleBase):
         """Offensive Chivalry: Enemy of One damage buff (needs 60+ Chiv).
         pre_cast_delay: optional pause before casting so the pet engages the
         target first and takes aggro before we add spell damage on top."""
-        chiv = Utils.GetSkill('Chivalry')
+        chiv = Functions.GetSkill('Chivalry')
         mana = getattr(self.api.Player, "Mana", 100)
-        if chiv >= 60.0 and mana >= 15 and Utils.CheckTimer('enemyOfOneTimer'):
+        if chiv >= 60.0 and mana >= 15 and Functions.CheckTimer('enemyOfOneTimer'):
             if pre_cast_delay > 0:
                 self.api.Pause(pre_cast_delay)
             self.api.CancelTarget()
             self.api.CastSpell('Enemy of One')
             if self.api.WaitForTarget(timeout=2.4):
                 self.api.Target(target.Serial)
-            Utils.SetTimer('enemyOfOneTimer', 120.0)   # spell lasts ~2 min
+            Functions.SetTimer('enemyOfOneTimer', 120.0)   # spell lasts ~2 min
             return True
         return False
 
@@ -139,7 +139,7 @@ class Role_ArcherTamer(RoleBase):
     # ------------------------------------------------------------------ #
     def GetEquippedWeapon(self):
         for layer in ('1H', '2H'):
-            item = Utils.FindLayerItem(layer)
+            item = Functions.FindLayerItem(layer)
             if item is not None:
                 return item
         return None
@@ -150,27 +150,27 @@ class Role_ArcherTamer(RoleBase):
 
     def CheckAndSwitchBow(self):
         """Equip a bow/crossbow when one is not equipped and ammo exists."""
-        if not Utils.CheckTimer('weaponSwapTimer') or self.HasBowEquipped():
+        if not Functions.CheckTimer('weaponSwapTimer') or self.HasBowEquipped():
             return
-        bp = Utils.GetBackpack()
-        arrows = Utils.CountTypeInContainer(arrowItemID, bp)
-        bolts = Utils.CountTypeInContainer(boltItemID, bp)
-        for item in Utils.GetAllContainerItems(bp):
+        bp = Functions.GetBackpack()
+        arrows = Functions.CountTypeInContainer(arrowItemID, bp)
+        bolts = Functions.CountTypeInContainer(boltItemID, bp)
+        for item in Functions.GetAllContainerItems(bp):
             if item.Graphic in bowIDs and arrows > 0:
-                Utils.SetTimer('weaponSwapTimer', 3.0)
-                Utils.EquipItemSafe(item.Serial)
+                Functions.SetTimer('weaponSwapTimer', 3.0)
+                Functions.EquipItemSafe(item.Serial)
                 self.api.Pause(0.6)
                 return
             elif item.Graphic in crossbowIDs and bolts > 0:
-                Utils.SetTimer('weaponSwapTimer', 3.0)
-                Utils.EquipItemSafe(item.Serial)
+                Functions.SetTimer('weaponSwapTimer', 3.0)
+                Functions.EquipItemSafe(item.Serial)
                 self.api.Pause(0.6)
                 return
 
     def HasAmmo(self):
-        bp = Utils.GetBackpack()
-        return (Utils.CountTypeInContainer(arrowItemID, bp) > 0
-                or Utils.CountTypeInContainer(boltItemID, bp) > 0)
+        bp = Functions.GetBackpack()
+        return (Functions.CountTypeInContainer(arrowItemID, bp) > 0
+                or Functions.CountTypeInContainer(boltItemID, bp) > 0)
 
     # ------------------------------------------------------------------ #
     #  Ranged combat with kiting (same shape as the Mage kite loop)
@@ -185,14 +185,14 @@ class Role_ArcherTamer(RoleBase):
         """
         self.CheckAndSwitchBow()
 
-        mobs = Utils.GetAggressiveMobs()
-        if Utils.IsWaitingForLoot(mobs):
+        mobs = Functions.GetAggressiveMobs()
+        if Functions.IsWaitingForLoot(mobs):
             return
         if not mobs:
             return
 
         # 1. Back off immediately if any aggressive mob gets too close (kite)
-        is_retreating = Utils.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST)
+        is_retreating = Functions.KiteFromEnemies(mobs, min_safe_dist=MAGE_MIN_SAFE_DIST, max_cast_dist=MAGE_MAX_CAST_DIST)
 
         # If a melee mob is right on top of us, finish creating distance first
         if is_retreating and any(m.Distance <= 3 for m in mobs):
@@ -211,17 +211,17 @@ class Role_ArcherTamer(RoleBase):
             self.lastTargetPos = (targetToAttack.X, targetToAttack.Y)
             if targetToAttack.Distance > BOW_RANGE + 2:
                 if time.time() - self.chaseStartTime > CHASE_TIMEOUT:
-                    Utils.tempIgnore[targetToAttack.Serial] = time.time() + 15.0
+                    Functions.tempIgnore[targetToAttack.Serial] = time.time() + 15.0
                     self.lastTargetSerial = 0
                     return
             else:
                 self.chaseStartTime = time.time()
 
         # Record the live target so IsWaitingForLoot holds near its corpse for autoloot
-        Utils.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
+        Functions.NoteTarget(targetToAttack.Serial, targetToAttack.X, targetToAttack.Y)
 
         # 4. Honor full-health targets (free kills / pet participation)
-        Utils.TryHonorFullHealthTarget(targetToAttack)
+        Functions.TryHonorFullHealthTarget(targetToAttack)
 
         # 5. Out of ammo - warn and stop wasting ticks
         if not self.HasAmmo():
@@ -233,13 +233,13 @@ class Role_ArcherTamer(RoleBase):
 
         # 6. Move closer ONLY if the target is beyond bow range (kite keeps us from closing in)
         if targetToAttack.Distance > BOW_RANGE:
-            Utils.RunToTile(targetToAttack.X, targetToAttack.Y)
+            Functions.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
         # 7. Loose the arrow FIRST (client fires the equipped bow at the target).
         #    Attack order matters: the pet engages on the attack and takes aggro
         #    before we add spell damage, so it stays the tank.
-        Utils.SetWarModeSafe(True)
+        Functions.SetWarModeSafe(True)
         self.api.Attack(targetToAttack.Serial)
 
         # 8. Chivalry combat spell (80+ Chiv build): Enemy of One damage buff,

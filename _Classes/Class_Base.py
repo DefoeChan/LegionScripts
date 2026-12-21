@@ -1,4 +1,4 @@
-class RoleBase:
+class ClassBase:
     def __init__(self, api):
         self.api = api
         self.name = "Base"

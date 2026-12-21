@@ -1,5 +1,5 @@
 """Mobile identification data, learned from Training.py's Animal Lore /
-Veterinary stages. Shared by the _Utils.Utils helpers (IsAllyMobile /
+Veterinary stages. Shared by the _Functions.Functions helpers (IsAllyMobile /
 IsPetMobile) so roles can find ally pets dynamically - ally notoriety +
 these tests - WITHOUT hardcoding serials or guild-name lists anywhere.
 Mirrors Training.py's ANIMAL_LORE_BODY_IDS / ANIMAL_LORE_NAMES; keep in sync."""

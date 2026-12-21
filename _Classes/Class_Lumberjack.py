@@ -1,10 +1,10 @@
-from _Roles.Role_Base import RoleBase
-import _Utils.Utils as Utils
+from _Classes.Class_Base import ClassBase
+import _Functions.Functions as Functions
 
 
-class Role_Lumberjack(RoleBase):
+class Class_Lumberjack(ClassBase):
     """Chops trees around the current chop spot, then unloads wood at home and
-    restocks its axe. Mirrors Role_Miner's gather/unload loop."""
+    restocks its axe. Mirrors Class_Miner's gather/unload loop."""
 
     def __init__(self, api):
         super().__init__(api)
@@ -16,7 +16,7 @@ class Role_Lumberjack(RoleBase):
         self.saved_chopping_spot = None           # (x, y) tile we started chopping at
         self.last_seen_position = None            # for "did I move" cache resets
 
-        # Tile caches (mirrors Role_Miner)
+        # Tile caches (mirrors Class_Miner)
         self.no_wood_tile_cache = set()           # tiles that yielded no wood (depleted)
         self.non_choppable_tile_cache = set()     # tiles with no tree static
         self.target_failover_cache = set()        # tiles needing absolute-target fallback
@@ -40,16 +40,16 @@ class Role_Lumberjack(RoleBase):
 
     # ------------------------------------------------------------------ utils
     def _verify_axe_available(self):
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         if bp is None:
             return
-        count = Utils.CountTypeInContainer(Utils.axeItemID, bp)
-        g = f"0x{Utils.axeItemID:X}"
+        count = Functions.CountTypeInContainer(Functions.axeItemID, bp)
+        g = f"0x{Functions.axeItemID:X}"
         if count > 0:
             print(f"[Lumberjack] Found {count} axe(s) (graphic {g}) in backpack.")
         else:
             print(f"[Lumberjack] WARNING: no item of graphic {g} in backpack. "
-                  f"If that is not your axe, set Utils.axeItemID to the correct axe graphic.")
+                  f"If that is not your axe, set Functions.axeItemID to the correct axe graphic.")
 
     def ResetChoppingTileCaches(self):
         self.no_wood_tile_cache.clear()
@@ -85,7 +85,7 @@ class Role_Lumberjack(RoleBase):
                     return bool(do())
             except Exception as e:
                 print(f"[Lumberjack] defense hook error ({do_name}): {e}")
-        fn = getattr(Utils, "HandlePetHealing", None)
+        fn = getattr(Functions, "HandlePetHealing", None)
         if callable(fn):
             try:
                 return bool(fn(API.Player))
@@ -96,7 +96,7 @@ class Role_Lumberjack(RoleBase):
     # ---------------------------------------------------- rune recall helpers
     def GetLumberRunebooks(self, debug=False):
         try:
-            return Utils.FindAllRunebooksInBackpack() or []
+            return Functions.FindAllRunebooksInBackpack() or []
         except Exception:
             return []
 
@@ -128,7 +128,7 @@ class Role_Lumberjack(RoleBase):
             except Exception:
                 continue
             tz = int(getattr(s, "Z", default_z) or default_z)
-            if g_int in Utils.TREE_GRAPHICS:
+            if g_int in Functions.TREE_GRAPHICS:
                 return g_int, tz, True                 # known choppable tree
             if bool(getattr(s, "IsVegetation", False)) and best is None:
                 best = (g_int, tz)                      # unknown vegetation candidate
@@ -142,8 +142,8 @@ class Role_Lumberjack(RoleBase):
     def _log_unknown_tree_graphic(self, g_int):
         key = f"unknown_tree_{g_int}"
         try:
-            if Utils.CheckTimer(key, 60.0):
-                Utils.SetTimer(key)
+            if Functions.CheckTimer(key, 60.0):
+                Functions.SetTimer(key)
                 API.SysMsg(f"[Lumberjack] Saw vegetation graphic 0x{g_int:X} not in TREE_GRAPHICS; trying it. "
                            f"Add it to _Data/Data_Items.py if it yields wood.")
         except Exception:
@@ -178,10 +178,10 @@ class Role_Lumberjack(RoleBase):
 
     # -------------------------------------------------------------- tool find
     def GetBackpackAxe(self):
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         if bp is not None and hasattr(API, "FindTypeAll"):
             try:
-                axes = API.FindTypeAll(Utils.axeItemID, bp.Serial) or []
+                axes = API.FindTypeAll(Functions.axeItemID, bp.Serial) or []
                 if axes:
                     return axes[0]
             except Exception:
@@ -191,7 +191,7 @@ class Role_Lumberjack(RoleBase):
             fn = getattr(API, name, None)
             if fn is None:
                 continue
-            for args in ((Utils.axeItemID,), (Utils.axeItemID, 0)):
+            for args in ((Functions.axeItemID,), (Functions.axeItemID, 0)):
                 try:
                     res = fn(*args)
                 except Exception:
@@ -215,17 +215,17 @@ class Role_Lumberjack(RoleBase):
             px, py = int(API.Player.X), int(API.Player.Y)
             sx, sy = self.saved_chopping_spot
             if abs(px - sx) > 3 or abs(py - sy) > 3:
-                Utils.RecallToSpot(self, self.current_rune_index, requiredMana=20)
+                Functions.RecallToSpot(self, self.current_rune_index, requiredMana=20)
                 API.Pause(1.0)
 
         if self.state == "IDLE":
-            Utils.RecallToSpot(self, self.current_rune_index, requiredMana=20)
+            Functions.RecallToSpot(self, self.current_rune_index, requiredMana=20)
             API.Pause(1.0)
             self.state = "CHOPPING"
 
     def ChopSurroundingTilesAtSpot(self):
-        bp = Utils.GetBackpack()
-        if Utils.IsOverweightThreshold(0.90):
+        bp = Functions.GetBackpack()
+        if Functions.IsOverweightThreshold(0.90):
             self.PerformHomeUnloadAndRestock()
             return
 
@@ -243,7 +243,7 @@ class Role_Lumberjack(RoleBase):
 
         originX, originY = self.saved_chopping_spot
         originZ = int(getattr(API.Player, "Z", 0) or 0)
-        startingWoodCount = Utils.CountTypeInContainer(Utils.woodItemID, bp)
+        startingWoodCount = Functions.CountTypeInContainer(Functions.woodItemID, bp)
 
         offsets = [
             (0, 0), (0, -1), (0, 1), (-1, 0), (1, 0),
@@ -255,7 +255,7 @@ class Role_Lumberjack(RoleBase):
             targetY = originY + dy
             tile_key = (targetX, targetY)
 
-            if API.Player.IsDead or API.StopRequested or len(Utils.GetAggressiveMobs()) > 0 or Utils.IsOverweightThreshold(0.90):
+            if API.Player.IsDead or API.StopRequested or len(Functions.GetAggressiveMobs()) > 0 or Functions.IsOverweightThreshold(0.90):
                 return
 
             if tile_key in self.no_wood_tile_cache or tile_key in self.non_choppable_tile_cache:
@@ -271,11 +271,11 @@ class Role_Lumberjack(RoleBase):
                 self.PerformHomeUnloadAndRestock()
                 return
 
-            wood_before = Utils.CountTypeInContainer(Utils.woodItemID, bp)
+            wood_before = Functions.CountTypeInContainer(Functions.woodItemID, bp)
             use_failover = tile_key in self.target_failover_cache
 
             while not API.StopRequested:
-                if API.Player.IsDead or len(Utils.GetAggressiveMobs()) > 0 or Utils.IsOverweightThreshold(0.90):
+                if API.Player.IsDead or len(Functions.GetAggressiveMobs()) > 0 or Functions.IsOverweightThreshold(0.90):
                     break
 
                 API.CancelTarget()
@@ -301,59 +301,59 @@ class Role_Lumberjack(RoleBase):
 
                 API.Pause(0.8)
 
-                wood_after = Utils.CountTypeInContainer(Utils.woodItemID, bp)
+                wood_after = Functions.CountTypeInContainer(Functions.woodItemID, bp)
                 if wood_after > wood_before:
                     continue                      # still yielding; keep chopping this tree
                 self.no_wood_tile_cache.add(tile_key)   # depleted or bad target
                 break
 
-        if len(Utils.GetAggressiveMobs()) == 0 and not API.StopRequested:
-            endingWoodCount = Utils.CountTypeInContainer(Utils.woodItemID, bp)
+        if len(Functions.GetAggressiveMobs()) == 0 and not API.StopRequested:
+            endingWoodCount = Functions.CountTypeInContainer(Functions.woodItemID, bp)
             if endingWoodCount <= startingWoodCount:
                 API.SysMsg(f"Lumberjacking alert: spot at ({originX}, {originY}) yielded 0 wood (too close to previous spot).")
             self.PerformHomeUnloadAndRestock()
 
     def IsLumberjackReadyToLeave(self):
-        bp = Utils.GetBackpack()
-        if Utils.CountTypeInContainer(Utils.woodItemID, bp) > 0:
+        bp = Functions.GetBackpack()
+        if Functions.CountTypeInContainer(Functions.woodItemID, bp) > 0:
             return False
-        if Utils.CountTypeInContainer(Utils.axeItemID, bp) < 1:
+        if Functions.CountTypeInContainer(Functions.axeItemID, bp) < 1:
             return False
         hits_max = getattr(API.Player, "HitsMax", 100)
-        stam, stam_max = Utils.GetPlayerStamina()
+        stam, stam_max = Functions.GetPlayerStamina()
         if API.Player.Hits < hits_max or stam < stam_max:
             return False
         return True
 
     def PerformHomeUnloadAndRestock(self):
         self.state = "HOME_UNLOAD"
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         self.saved_chopping_spot = None
-        if not Utils.RecallHomeUsingBook():
+        if not Functions.RecallHomeUsingBook():
             API.SysMsg("Lumberjack: Recall home failed - staying put, will retry next cycle.", 33)
             return   # state stays HOME_UNLOAD -> main loop retries the whole unload cycle
         self.ResetChoppingTileCaches()
         API.Pause(1.0)
-        Utils.PathfindToHomeCoord(timeout_sec=25.0)
+        Functions.PathfindToHomeCoord(timeout_sec=25.0)
         API.Pause(1.0)
-        if not Utils.AtHomeUnloadSpot():
+        if not Functions.AtHomeUnloadSpot():
             API.SysMsg("Lumberjack: NOT on the exact home unload spot - skipping unload/restock this cycle.", 33)
             return
 
         # Unload all wood into the home chest.
-        self.UnloadWoodFromBackpack(bp, Utils.dropChestSerial, max_passes=4)
+        self.UnloadWoodFromBackpack(bp, Functions.dropChestSerial, max_passes=4)
 
         # Meat & apples -> Fridge (home only).
-        Utils.OffloadFoodToFridge(bp)
-        Utils.FeedPetIfNeeded(self, at_home=True)   # feed the pet NOW - this unload blocks main_loop; fridge is only reachable here
+        Functions.OffloadFoodToFridge(bp)
+        Functions.FeedPetIfNeeded(self, at_home=True)   # feed the pet NOW - this unload blocks main_loop; fridge is only reachable here
 
         # Restock an axe from the supply bag if we're low.
-        neededAxes = 1 - Utils.CountTypeInContainer(Utils.axeItemID, bp)
-        if neededAxes > 0 and Utils.axeSupplyBagSerial:
-            API.UseObject(Utils.axeSupplyBagSerial)
+        neededAxes = 1 - Functions.CountTypeInContainer(Functions.axeItemID, bp)
+        if neededAxes > 0 and Functions.axeSupplyBagSerial:
+            API.UseObject(Functions.axeSupplyBagSerial)
             API.Pause(1.0)
             if hasattr(API, "FindTypeAll"):
-                bagAxe = API.FindTypeAll(Utils.axeItemID, Utils.axeSupplyBagSerial) or []
+                bagAxe = API.FindTypeAll(Functions.axeItemID, Functions.axeSupplyBagSerial) or []
                 for a in bagAxe[:neededAxes]:
                     API.MoveItem(a.Serial, bp, 1)
                     API.Pause(0.95)
@@ -362,8 +362,8 @@ class Role_Lumberjack(RoleBase):
         if not self.IsLumberjackReadyToLeave():
             API.SysMsg("Lumberjack: Resting at base until HP & Stamina reach 100% and backpack is clear...", 65)
             while (not API.StopRequested and not self.IsLumberjackReadyToLeave()
-                   and Utils.botActive and not API.Player.IsDead):
-                if len(Utils.GetAggressiveMobs()) > 0:
+                   and Functions.botActive and not API.Player.IsDead):
+                if len(Functions.GetAggressiveMobs()) > 0:
                     self._try_defend()
                     continue
                 API.Pause(0.5)
@@ -374,12 +374,12 @@ class Role_Lumberjack(RoleBase):
 
     def UnloadWoodFromBackpack(self, bp, chest_serial, max_passes=4):
         if not chest_serial or chest_serial == 0x00000000:
-            API.SysMsg("[Lumberjack] No drop chest serial set (Utils.dropChestSerial); skipping wood unload.")
+            API.SysMsg("[Lumberjack] No drop chest serial set (Functions.dropChestSerial); skipping wood unload.")
             return False
         for _ in range(max_passes):
             moved_any = False
             try:
-                woods = API.FindTypeAll(Utils.woodItemID, bp.Serial) or []
+                woods = API.FindTypeAll(Functions.woodItemID, bp.Serial) or []
             except Exception:
                 woods = []
             for w in woods:
@@ -390,4 +390,4 @@ class Role_Lumberjack(RoleBase):
                     API.Pause(0.2)
             if not moved_any:
                 break
-        return Utils.CountTypeInContainer(Utils.woodItemID, bp) == 0
+        return Functions.CountTypeInContainer(Functions.woodItemID, bp) == 0

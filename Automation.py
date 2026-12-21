@@ -7,16 +7,16 @@ import traceback
 
 # --- Force fresh imports of bot modules on every run ---
 # TazUO keeps sys.modules between script runs; without this, re-running the
-# script after editing _Roles/_Utils/_Data silently executes stale bytecode.
-for _stale in [m for m in list(sys.modules) if m.split(".")[0] in ("_Roles", "_Utils", "_Data")]:
+# script after editing _Classes/_Functions/_Data silently executes stale bytecode.
+for _stale in [m for m in list(sys.modules) if m.split(".")[0] in ("_Classes", "_Functions", "_Data")]:
     del sys.modules[_stale]
 
-import _Utils.Utils as Utils
+import _Functions.Functions as Functions
 # NOTE: the line below must stay EXACTLY 'import API' (no trailing comment):
 # the TazUO engine strips that exact line before running the script and injects
 # the real game API object into builtins; it is kept only for IDE autocomplete.
 import API
-from _Roles.Role_Factory import RoleFactory
+from _Classes.Class_Factory import ClassFactory
 from _Data.Data_Items import FACETS
 
 # --- Configuration ---
@@ -112,11 +112,11 @@ def LogError(msg):
 
 
 def DetermineRole():
-    # NOTE: skill/role checks MUST go through the Utils helpers. The TazUO API
+    # NOTE: skill/role checks MUST go through the Functions helpers. The TazUO API
     # object has no GetBlacksmithSkill/IsKnight/etc., and API.GetSkill() returns
-    # a Skill object (use .Value, which Utils.GetSkill already does).
-    has_smith = Utils.GetBlacksmithSkill() >= 40.0
-    has_tailor = Utils.GetTailoringSkill() >= 40.0
+    # a Skill object (use .Value, which Functions.GetSkill already does).
+    has_smith = Functions.GetBlacksmithSkill() >= 40.0
+    has_tailor = Functions.GetTailoringSkill() >= 40.0
 
     # Single Blacksmith role: Blacksmithing OR Tailoring >= 40. The
     # blacksmith build (Builds.ods: Mining 100 / Smithing 120 / Tailoring 120)
@@ -130,37 +130,37 @@ def DetermineRole():
     # miner as an Archer Tamer (dungeon hunting) instead of mining.
     # Checked before IsArcherTamer() because the miner template's high
     # Archery/Taming/Lore would also satisfy IsArcherTamer().
-    elif Utils.GetSkill('Mining') >= 40.0:
-        return "Archer Tamer" if Utils.IsSkillUp('Archery') else "Miner"
-    elif Utils.GetSkill('Lumberjacking') >= 40.0:
+    elif Functions.GetSkill('Mining') >= 40.0:
+        return "Archer Tamer" if Functions.IsSkillUp('Archery') else "Miner"
+    elif Functions.GetSkill('Lumberjacking') >= 40.0:
         # Lumberjack is knight-like (sword/parry/tactics/bushido/chivalry) but carries
         # Lumberjacking, so it must be matched before IsKnight() swallows it.
         return "Lumberjack"
-    elif (Utils.GetSkill('Animal Taming') >= 115.0
-          and Utils.GetSkill('Animal Lore') >= 115.0
-          and Utils.GetSkill('Veterinary') > 30.0
-          and Utils.GetSkill('Magery') >= 100.0):
+    elif (Functions.GetSkill('Animal Taming') >= 115.0
+          and Functions.GetSkill('Animal Lore') >= 115.0
+          and Functions.GetSkill('Veterinary') > 30.0
+          and Functions.GetSkill('Magery') >= 100.0):
         # Tamer build: Taming 120 / Lore 120 / Vet 100 / Magery 100 / EI 100 /
         # Meditation 80 / Resisting Spells 100. High taming+lore WITH real Magery
         # -> mage-combat pet tank. Checked before IsArcherTamer()/IsKnight() so a
         # taming-heavy char is never misrouted (IsArcherTamer wants Archery/Chivalry
         # >= 40, which this build lacks, but the explicit check keeps it obvious).
         return "Tamer"
-    elif Utils.IsKnight():
+    elif Functions.IsKnight():
         return "Knight"
-    elif Utils.IsArcherTamer():
+    elif Functions.IsArcherTamer():
         return "Archer Tamer"
-    elif Utils.IsDiscordMage():
+    elif Functions.IsDiscordMage():
         return "Discord Mage"
-    elif Utils.IsMage():
+    elif Functions.IsMage():
         return "Mage"
-    elif Utils.HasWeaponSkillAbove30():
+    elif Functions.HasWeaponSkillAbove30():
         return "Combat (Default)"
     # Last-resort inference when no marker skill matched: Tactics >= 40 fights
     # like a Knight, Magery >= 40 casts like a Mage. Checked in that order.
-    if Utils.GetSkill('Tactics') >= 40.0:
+    if Functions.GetSkill('Tactics') >= 40.0:
         return "Knight"
-    if Utils.GetSkill('Magery') >= 40.0:
+    if Functions.GetSkill('Magery') >= 40.0:
         return "Mage"
     return "Default"
 
@@ -244,7 +244,7 @@ def _player_pos():
 
 def _in_combat():
     try:
-        return len(Utils.GetAggressiveMobs()) > 0
+        return len(Functions.GetAggressiveMobs()) > 0
     except Exception:
         return False
 
@@ -273,15 +273,15 @@ def main():
         return
 
     try:
-        # Populate Utils context.
-        # NOTE: Utils.py references the client as BOTH 'api' (lowercase) and 'API'
+        # Populate Functions context.
+        # NOTE: Functions.py references the client as BOTH 'api' (lowercase) and 'API'
         # (uppercase, in ~140 call sites). Only the lowercase name was previously
         # injected, so every uppercase 'API.*' call raised NameError and was silently
         # swallowed by surrounding try/except - which is why pet feeding did nothing.
         # Bind both to the same live object so either spelling works.
-        Utils.api = API
-        Utils.API = API
-        Utils.timers = {}
+        Functions.api = API
+        Functions.API = API
+        Functions.timers = {}
 
         Log("=== Auto Bot: ON ===")
 
@@ -315,7 +315,7 @@ def main():
             Log("ERROR: No role matched. Check your character's skills.")
             return
 
-        role = RoleFactory.get_role(factory_name, API, Utils)
+        role = ClassFactory.get_role(factory_name, API, Functions)
         if not role:
             Log(f"ERROR: Factory returned None for '{factory_name}'.")
             return
@@ -323,7 +323,7 @@ def main():
         # One-time pet scan: remember the tamed pet's name + serial NOW so per-tick
         # code (feeding / healing) never scans the mobile list for it again.
         try:
-            Utils.RememberPet()
+            Functions.RememberPet()
         except Exception as pe:
             LogError(f"RememberPet: {pe}")
 
@@ -331,7 +331,7 @@ def main():
         # own friends.json format -- copy it over each client profile's
         # friends.json to update the in-game lists).
         try:
-            Utils.SyncFriendsFile()
+            Functions.SyncFriendsFile()
         except Exception as pe:
             LogError(f"SyncFriendsFile: {pe}")
 
@@ -388,23 +388,23 @@ def main():
 
                 role.main_loop()
                 try:
-                    Utils.FieldCutHides()   # field-cut autoloooted hides for ANY role, every cycle (throttled internally to 3s)
+                    Functions.FieldCutHides()   # field-cut autoloooted hides for ANY role, every cycle (throttled internally to 3s)
                 except Exception as ce:
                     LogError(f"FieldCutHides: {ce}")
                 try:
-                    Utils.FeedPetIfNeeded(role)   # feed a tamed pet every 2h while at home (no-op otherwise)
+                    Functions.FeedPetIfNeeded(role)   # feed a tamed pet every 2h while at home (no-op otherwise)
                 except Exception as fe:
                     LogError(f"FeedPetIfNeeded: {fe}")
                 try:
-                    Utils.EnsurePetRemembered()   # lazy retry: re-scan every 60s for the first 10 min if the start-up scan missed the pet
+                    Functions.EnsurePetRemembered()   # lazy retry: re-scan every 60s for the first 10 min if the start-up scan missed the pet
                 except Exception as pre:
                     LogError(f"EnsurePetRemembered: {pre}")
                 try:
-                    Utils.EnsurePetGuarding()     # one-shot at start: whisper 'All guard', retry until the journal confirms; no-op without a pet
+                    Functions.EnsurePetGuarding()     # one-shot at start: whisper 'All guard', retry until the journal confirms; no-op without a pet
                 except Exception as ge:
                     LogError(f"EnsurePetGuarding: {ge}")
                 try:
-                    Utils.CheckRewardToken()   # announce reward tokens found in the backpack in guild channel (throttled to 10 min internally)
+                    Functions.CheckRewardToken()   # announce reward tokens found in the backpack in guild channel (throttled to 10 min internally)
                 except Exception as re_:
                     LogError(f"CheckRewardToken: {re_}")
                 API.Pause(0.2)

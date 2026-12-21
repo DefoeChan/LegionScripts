@@ -1,5 +1,5 @@
-from _Roles.Role_Base import RoleBase
-import _Utils.Utils as Utils
+from _Classes.Class_Base import ClassBase
+import _Functions.Functions as Functions
 import _Data.Data_Minable as Data_Minable
 from _Data.Data_Config import (blacksmithCheckIntervalSec,
                                SKIP_MISSING_COLORED_MATS, ACCEPT_LARGE_BODS)
@@ -19,7 +19,7 @@ import time
 botActive = True
 skippedBodSerials = {}
 
-class Role_Blacksmith(RoleBase):
+class Class_Blacksmith(ClassBase):
     def __init__(self, api):
         super().__init__(api)
         self.name = "Blacksmith"
@@ -60,9 +60,9 @@ class Role_Blacksmith(RoleBase):
                 continue
 
             # --- PRIORITY: Restocking cycle every 5 minutes ---
-            if Utils.CheckTimer('blacksmithStockTimer'):
+            if Functions.CheckTimer('blacksmithStockTimer'):
                 self.HandleRestockCycle()
-                Utils.SetTimer('blacksmithStockTimer', blacksmithCheckIntervalSec)
+                Functions.SetTimer('blacksmithStockTimer', blacksmithCheckIntervalSec)
 
             # --- Between restocks: fill BODs when free ---
             if not API.StopRequested and botActive and not API.Player.IsDead:
@@ -75,18 +75,18 @@ class Role_Blacksmith(RoleBase):
         Smelts raw ore from the ore bag and restocks all Tinker/Craft tool bags.
         Runs every blacksmithCheckIntervalSec (5 min). This is the priority task.
         """
-        if Utils.GetBlacksmithSkill() >= 40.0:
+        if Functions.GetBlacksmithSkill() >= 40.0:
             API.SysMsg("[Restock] Starting 5-min restock cycle...", 65)
-            Utils.SmeltOreFromOreBag()
-            Utils.EnsurePickaxeStock()
-            Utils.EnsurePenStock()
-            Utils.EnsureTongsStock()
-            Utils.EnsureSkilletStock()
-            Utils.EnsureSewingKitStock()
-            Utils.EnsureFletchingToolStock()
-            Utils.EnsureDrawKnifeStock()
-        elif Utils.GetTailoringSkill() >= 40.0:
-            Utils.EnsureSewingKitStock()
+            Functions.SmeltOreFromOreBag()
+            Functions.EnsurePickaxeStock()
+            Functions.EnsurePenStock()
+            Functions.EnsureTongsStock()
+            Functions.EnsureSkilletStock()
+            Functions.EnsureSewingKitStock()
+            Functions.EnsureFletchingToolStock()
+            Functions.EnsureDrawKnifeStock()
+        elif Functions.GetTailoringSkill() >= 40.0:
+            Functions.EnsureSewingKitStock()
 
     def HandleBodAutomation(self):
         """
@@ -94,10 +94,10 @@ class Role_Blacksmith(RoleBase):
         visits vendors — BODs are supplied by the player (purchased or received).
         Completed BODs remain in the backpack until the player moves them.
         """
-        if Utils.GetBlacksmithSkill() < 40.0:
+        if Functions.GetBlacksmithSkill() < 40.0:
             return
 
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         bods = API.FindTypeAll(bodItemID, bp) if hasattr(API, "FindTypeAll") else []
         if not bods:
             single = API.FindType(bodItemID, bp)
@@ -169,7 +169,7 @@ class Role_Blacksmith(RoleBase):
             exceptional (bool), material (str), amount (int),
             items (list of {"name": str, "current": int, "spec": dict or None})
         """
-        raw_text = Utils.GetItemFullText(bod_item, preserve_newlines=True)
+        raw_text = Functions.GetItemFullText(bod_item, preserve_newlines=True)
         if not raw_text:
             return None
 
@@ -217,7 +217,7 @@ class Role_Blacksmith(RoleBase):
         if not profession:
             if material in INGOT_MATERIALS and material != "iron":
                 profession = "blacksmith"
-            elif Utils.GetItemHue(bod_item) == 0x044E:
+            elif Functions.GetItemHue(bod_item) == 0x044E:
                 profession = "blacksmith"
 
         # Normalize default material
@@ -249,8 +249,8 @@ class Role_Blacksmith(RoleBase):
         If CRAFTING_RESOURCES_BAG only has uncut bolts of cloth or uncut hides of the needed hue,
         pulls a stack to backpack and cuts them with scissors (0x0F9E) so cut cloth/leather is available.
         """
-        bp = Utils.GetBackpack()
-        scissors = Utils.FindScissors(bp) or Utils.FindScissors(CRAFTING_RESOURCES_BAG)
+        bp = Functions.GetBackpack()
+        scissors = Functions.FindScissors(bp) or Functions.FindScissors(CRAFTING_RESOURCES_BAG)
         if not scissors:
             return False
 
@@ -267,7 +267,7 @@ class Role_Blacksmith(RoleBase):
                 stacks = [single] if single else []
 
             for st in stacks:
-                if Utils.GetItemHue(st) == hue:
+                if Functions.GetItemHue(st) == hue:
                     pull_amt = min(10, getattr(st, "Amount", 1) or 1)
                     API.MoveItem(st.Serial, bp, pull_amt)
                     API.Pause(0.8)
@@ -286,7 +286,7 @@ class Role_Blacksmith(RoleBase):
         Ensures at least `min_needed` units of the required ingot/cloth/leather (matching hue)
         are in the player's backpack, pulling from CRAFTING_RESOURCES_BAG.
         """
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         if res_type == "ingot":
             mat_info = INGOT_MATERIALS.get(material_name, INGOT_MATERIALS["iron"])
             hue = mat_info["hue"]
@@ -300,7 +300,7 @@ class Role_Blacksmith(RoleBase):
             candidate_ids = clothItemIDs
 
         # Check if backpack already has enough
-        current_in_bp = sum(Utils.CountTypeInContainer(gid, bp, hue) for gid in candidate_ids)
+        current_in_bp = sum(Functions.CountTypeInContainer(gid, bp, hue) for gid in candidate_ids)
         if current_in_bp >= min_needed:
             return True
 
@@ -317,20 +317,20 @@ class Role_Blacksmith(RoleBase):
                 stacks = [single] if single else []
 
             for st in stacks:
-                if Utils.GetItemHue(st) == hue:
+                if Functions.GetItemHue(st) == hue:
                     avail = getattr(st, "Amount", 1) or 1
                     to_move = min(pull_target - current_in_bp, avail)
                     if to_move > 0:
                         API.MoveItem(st.Serial, bp, to_move)
                         API.Pause(0.85)
-                        current_in_bp = sum(Utils.CountTypeInContainer(g, bp, hue) for g in candidate_ids)
+                        current_in_bp = sum(Functions.CountTypeInContainer(g, bp, hue) for g in candidate_ids)
                         if current_in_bp >= min_needed:
                             return True
 
         # If cloth/leather wasn't cut yet, try cutting bolts/hides from CRAFTING_RESOURCES_BAG
         if res_type in ("cloth", "leather"):
             if self.EnsureCutTailoringStockInBag(res_type, hue):
-                current_in_bp = sum(Utils.CountTypeInContainer(g, bp, hue) for g in candidate_ids)
+                current_in_bp = sum(Functions.CountTypeInContainer(g, bp, hue) for g in candidate_ids)
                 if current_in_bp >= min_needed:
                     return True
 
@@ -338,18 +338,18 @@ class Role_Blacksmith(RoleBase):
 
     def EnsureCraftToolInBackpack(self, profession):
         """Ensures at least 1 Tongs (for Blacksmithy) or Sewing Kit (for Tailoring) is in backpack."""
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         if profession == "blacksmith":
-            if Utils.CountTypeInContainer(tongsItemID, bp) < 1:
-                Utils.EnsureTongsStock()
+            if Functions.CountTypeInContainer(tongsItemID, bp) < 1:
+                Functions.EnsureTongsStock()
             return API.FindType(tongsItemID, bp)
         else:
-            if Utils.CountTypeInContainer(sewingKitItemID, bp) < 1:
-                Utils.EnsureSewingKitStock()
+            if Functions.CountTypeInContainer(sewingKitItemID, bp) < 1:
+                Functions.EnsureSewingKitStock()
             return API.FindType(sewingKitItemID, bp)
 
     def IsCraftedItemExceptional(self, item):
-        text = Utils.GetItemFullText(item).lower()
+        text = Functions.GetItemFullText(item).lower()
         return "exceptional" in text
 
     def CombineItemIntoBod(self, bod_serial, item_serial):
@@ -418,9 +418,9 @@ class Role_Blacksmith(RoleBase):
             return False
 
         # Check if this character has the required craft skill
-        if profession == "blacksmith" and Utils.GetBlacksmithSkill() < 40.0:
+        if profession == "blacksmith" and Functions.GetBlacksmithSkill() < 40.0:
             return False
-        if profession == "tailor" and Utils.GetTailoringSkill() < 40.0:
+        if profession == "tailor" and Functions.GetTailoringSkill() < 40.0:
             return False
 
         # Handle Large BODs: leave in backpack/book, don't turn in
@@ -429,7 +429,7 @@ class Role_Blacksmith(RoleBase):
                 skippedBodSerials[bod_info["serial"]] = time.time() + 999999.0
                 API.SysMsg(f"BOD: Large {profession.capitalize()} BOD complete — left in backpack.", 65)
                 return True
-            if bodBookSerial and Utils.FindObjectSafe(bodBookSerial):
+            if bodBookSerial and Functions.FindObjectSafe(bodBookSerial):
                 API.MoveItem(bod_info["serial"], bodBookSerial, 0)
                 API.Pause(0.8)
             return False
@@ -450,7 +450,7 @@ class Role_Blacksmith(RoleBase):
             skippedBodSerials[bod_info["serial"]] = time.time() + 600.0
             return False
 
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         res_type = spec["res"]
         res_cost = spec["cost"]
         item_graphic = spec["itemID"]
@@ -480,7 +480,7 @@ class Role_Blacksmith(RoleBase):
             safety_attempts += 1
 
             # Refresh BOD progress from tooltip
-            refreshed_item = Utils.FindObjectSafe(bod_info["serial"])
+            refreshed_item = Functions.FindObjectSafe(bod_info["serial"])
             if not refreshed_item:
                 break
             bod_info = self.ParseBodDeed(refreshed_item)
@@ -491,7 +491,7 @@ class Role_Blacksmith(RoleBase):
             existing_items = (API.FindTypeAll(item_graphic, bp) if hasattr(API, "FindTypeAll") else []) if item_graphic else []  # graphic 0: can't verify identity of loose items
             combined_loose = False
             for loose in (existing_items or []):
-                if Utils.GetItemHue(loose) == expected_hue:
+                if Functions.GetItemHue(loose) == expected_hue:
                     if not need_exceptional or self.IsCraftedItemExceptional(loose):
                         if self.CombineItemIntoBod(bod_info["serial"], loose.Serial):
                             combined_loose = True
@@ -562,7 +562,7 @@ class Role_Blacksmith(RoleBase):
             crafted = new_items[0]
             if need_exceptional and not self.IsCraftedItemExceptional(crafted):
                 API.SysMsg(f"BOD: Non-exceptional {entry['name']} -> disposing...", 48)
-                Utils.DisposeNonExceptionalItem(crafted, profession)
+                Functions.DisposeNonExceptionalItem(crafted, profession)
                 material_selected = False
                 continue
 
@@ -572,7 +572,7 @@ class Role_Blacksmith(RoleBase):
         self.CloseCraftingGump()
 
         # Check if BOD is now finished — leave in backpack for player to collect
-        final_item = Utils.FindObjectSafe(bod_info["serial"])
+        final_item = Functions.FindObjectSafe(bod_info["serial"])
         if final_item:
             final_info = self.ParseBodDeed(final_item)
             if final_info and self.IsBodCompleted(final_info):

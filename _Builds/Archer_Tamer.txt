@@ -1,0 +1,81 @@
+# Class: Archer Tamer
+# Source of truth: Google Sheet 'Ultima Online', tab 'Class - Archer Tamer'
+# Edit the sheet, then re-sync. Do not hand-edit this file.
+
+[ELITE]
+Skills:
+  Animal Taming: 105
+  Animal Lore: 105
+  Archery: 120
+  Tactics: 100
+  Chivalry: 80
+  Veterinary: 100
+  Resisting Spells: 100
+Stats:
+  Strength: 95
+  Dexterity: 125
+  Intelligence: 35
+
+[ARMY]
+Skills:
+  Animal Taming: 105
+  Animal Lore: 105
+  Archery: 100
+  Tactics: 100
+  Chivalry: 80
+  Veterinary: 100
+  Resisting Spells: 100
+Stats:
+  Strength: 95
+  Dexterity: 115
+  Intelligence: 20
+
+[ROOKIE]
+Skills:
+  Animal Taming: 100
+  Animal Lore: 100
+  Archery: 40
+  Tactics: 40
+  Chivalry: 40
+  Veterinary: 30
+  Resisting Spells: 40
+Stats:
+  Strength: 95
+  Dexterity: 110
+  Intelligence: 20
+
+[GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
+  Right Hand: Composite Bow  --  Hit Mana Leech 40%, Swing Speed Increase 40%
+  Left Hand: <empty>
+  Head: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Neck: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Chest: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Sleeves: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Gloves: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Leggings: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Footwear: <empty>
+  Bracelet: <empty>
+  Ring: <empty>
+  Talisman: <empty>
+  Robe: <empty>
+  Earrings: <empty>
+  Sash: <empty>
+  Belt: <empty>
+  Shirt: <empty>
+  Skirt: <empty>
+  Back: Cloak
+
+[BACKPACK]  # restock from Castle bags before hunting/farming
+  Reagents: 0
+  Bandages: 200
+  Arrows: 500
+  Bolts: 0
+  Meat: 1
+  Apple: 1
+
+[GEAR PROPERTY TOTALS]  # target sums across ALL gear
+  Lower Mana Cost: 40%
+  Stamina Increase: 60%
+  Mana Increase: 30%
+  Hit Mana Leech: 20%
+  Swing Speed Increase: 45%

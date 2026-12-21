@@ -1401,7 +1401,7 @@ def train_peacemaking():
 # ==========================================
 
 def _is_pet_name(name):
-    """UO pet naming convention (same as Utils.RememberPet): default 'Tamed ...' /
+    """UO pet naming convention (same as Functions.RememberPet): default 'Tamed ...' /
     '(tamed)' / 'a pet', or the '<CharName> <Type>' rename convention (e.g. 'Defoe Hiryu').
     TazUO mobile objects expose no IsRenamable flag, so naming is the only reliable test."""
     n = str(name or "").strip().lower()
@@ -2366,7 +2366,7 @@ def backpack_free_weight():
 
 
 def item_hue(item):
-    """Hue of an item (0 = no hue). Mirrors Utils.GetItemHue."""
+    """Hue of an item (0 = no hue). Mirrors Functions.GetItemHue."""
     return int(getattr(item, "Hue", getattr(item, "Color", 0)) or 0)
 
 

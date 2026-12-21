@@ -1,0 +1,82 @@
+# Class: Knight
+# Source of truth: Google Sheet 'Ultima Online', tab 'Class - Knight'
+# Edit the sheet, then re-sync. Do not hand-edit this file.
+
+[ELITE]
+Skills:
+  Swordmanship: 120
+  Parrying: 120
+  Tactics: 120
+  Bushido: 120
+  Resisting Spells: 100
+  Chivalry: 90
+  Anatomy: 50
+Stats:
+  Strength: 100
+  Dexterity: 125
+  Intelligence: 30
+
+[ARMY]
+Skills:
+  Swordmanship: 100
+  Parrying: 100
+  Tactics: 100
+  Bushido: 100
+  Resisting Spells: 100
+  Chivalry: 100
+  Anatomy: 100
+Stats:
+  Strength: 100
+  Dexterity: 105
+  Intelligence: 25
+
+[ROOKIE]
+Skills:
+  Swordmanship: 40
+  Parrying: 40
+  Tactics: 40
+  Bushido: 40
+  Resisting Spells: 40
+  Chivalry: 40
+  Anatomy: 0
+Stats:
+  Strength: 100
+  Dexterity: 105
+  Intelligence: 20
+
+[GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
+  Right Hand: Double Axe  --  Hit Mana Leech 40%, Hit Stamina Leech 40%, Swing Speed Increase 40%
+  Left Hand: <empty>
+  Head: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Neck: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Chest: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Sleeves: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Gloves: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Leggings: Platemail  --  Lower Mana Cost 6%, Stamina Increase 8, Mana Increase 8
+  Footwear: <empty>
+  Bracelet: <empty>
+  Ring: <empty>
+  Talisman: <empty>
+  Robe: <empty>
+  Earrings: <empty>
+  Sash: <empty>
+  Belt: <empty>
+  Shirt: <empty>
+  Skirt: <empty>
+  Back: Cloak
+
+[BACKPACK]  # restock from Castle bags before hunting/farming
+  Reagents: 0
+  Bandages: 0
+  Arrows: 0
+  Bolts: 0
+  Meat: 1
+  Apple: 0
+
+[GEAR PROPERTY TOTALS]  # target sums across ALL gear
+  Lower Mana Cost: 40%
+  Hit Stamina Leech: 40%
+  Stamina Increase: 60%
+  Mana Increase: 30%
+  Hit Mana Leech: 40%
+  Swing Speed Increase: 45%

@@ -9,13 +9,13 @@ This project is an automated botting system for the **UO Crossroads** (ML-era) s
     - Blacksmith will:
         - Periodically check Blacksmith vendors for new offers.
         - Fill and turn in Small Blacksmith BODs found in the backpack.
-- **Role-Based Logic:** Each role is encapsulated within its own class in `_Roles/` (all inherit from `Role_Base.RoleBase`).
+- **Role-Based Logic:** Each class is encapsulated within its own class in `_Classes/` (all inherit from `Class_Base.ClassBase`).
 - **Automation Loop:** The `Automation.py` orchestrator determines the character's role and manages the execution of that role's `main_loop`.
-- **Movement Speed:** Always **Run** when moving, EXCEPT on **Felucca**, where you must **Walk** (running around towns risks guard aggro). Enforced by passing `use_walk=(facet == "Felucca")` to `Utils.RunToTile()`.
-- **Waypoint Precision:** A waypoint counts as reached only when standing on the **exact tile**, EXCEPT on **Felucca**, where a **3x3** around the tile is acceptable. Enforced by `ARRIVE_RADIUS_EXACT = 0` vs `ARRIVE_RADIUS_FELUCCA = 1` in `Role_RailWalker`.
+- **Movement Speed:** Always **Run** when moving, EXCEPT on **Felucca**, where you must **Walk** (running around towns risks guard aggro). Enforced by passing `use_walk=(facet == "Felucca")` to `Functions.RunToTile()`.
+- **Waypoint Precision:** A waypoint counts as reached only when standing on the **exact tile**, EXCEPT on **Felucca**, where a **3x3** around the tile is acceptable. Enforced by `ARRIVE_RADIUS_EXACT = 0` vs `ARRIVE_RADIUS_FELUCCA = 1` in `_Functions/RailWalker.py`.
 
 ## Rail Walker (Waypoint Navigation)
-`Role_RailWalker` walks pre-saved waypoint "rails". One plain-text file per facet lives in `_Rail/`:
+`_Functions/RailWalker.py` (`RailWalker`) walks pre-saved waypoint "rails". One plain-text file per facet lives in `_Rail/`:
 `rail_felucca.txt`, `rail_trammel.txt`, `rail_ilshenar.txt`, `rail_malas.txt`, `rail_tokuno.txt`, `rail_termur.txt`.
 
 **File format** (easy to edit by hand):
@@ -48,25 +48,25 @@ X,Y  or  X,Y,Z              <- one waypoint per line; Z is optional (only a real
 - `Data_Materials.py`: Material definitions (colors, hues, names).
 - `Data_BOD.py`: Specific BOD item requirements and mappings.
 - `Data_Minable.py`: Mining-specific data (ore types, node locations).
-- `friends.json`: Guild friend serials in TazUO's own friends.json format. Written/maintained by `Utils.SyncFriendsFile()` at start-up; copy it over each client profile's `friends.json` (`Data/Profiles/<account>/<server>/<character>/`) to update the in-game lists.
+- `friends.json`: Guild friend serials in TazUO's own friends.json format. Written/maintained by `Functions.SyncFriendsFile()` at start-up; copy it over each client profile's `friends.json` (`Data/Profiles/<account>/<server>/<character>/`) to update the in-game lists.
 
-### `_Roles/` (Agent Role Implementations)
-Each file contains a class inheriting from `RoleBase` (`Role_Base.py`), defining the behavior for that role.
-- `Role_Base.py`: The base class all roles inherit from.
-- `Role_Factory.py`: The factory class that maps role names to their respective classes.
-- `Role_RailWalker.py`: Walks pre-saved waypoint rails (see "Rail Walker" section above).
-- `Role_Blacksmith.py`: Handles blacksmithing, smelting, and **BOD turn-ins**.
-- `Role_Miner.py`: Handles mining cycles and home unloading.
-- `Role_Mage.py`: Handles combat, magery, and meditation.
-- `Role_Knight.py`: Handles combat and tanking.
-- `Role_ArcherTamer.py`: Handles archery and animal taming.
-- `Role_Tamer.py`: Mage-combat pet tank (Taming/Lore 115+, Vet 30+, Magery 100+). Subclasses Role_Mage: Energy Bolt combat, meditation, corpse looting. Kites adjacent-only (backs off 3 tiles only when an enemy is directly next to it); while bandaging an injured pet (vet > 30, not hurt) it holds and keeps following the pet instead of backing off.
-- `Role_Bowyer.py`: Handles bow making.
-- `Role_Cook.py`: Handles cooking.
-- `Role_Lumberjack.py`: Handles woodcutting.
-- `Role_DiscordMage.py`: Specialized magic role.
-- `Role_WraithTamer.py`: Specialized taming role.
-- `Role_TreasureHunter.py`: Specialized looting role.
+### `_Classes/` (Agent Class Implementations)
+Each file contains a class inheriting from `ClassBase` (`Class_Base.py`), defining the behavior for that role.
+- `Class_Base.py`: The base class all roles inherit from.
+- `Class_Factory.py`: The factory class that maps role names to their respective classes.
+- `RailWalker.py (`_Functions/`)`: Walks pre-saved waypoint rails (see "Rail Walker" section above).
+- `Class_Blacksmith.py`: Handles blacksmithing, smelting, and **BOD turn-ins**.
+- `Class_Miner.py`: Handles mining cycles and home unloading.
+- `Class_Mage.py`: Handles combat, magery, and meditation.
+- `Class_Knight.py`: Handles combat and tanking.
+- `Class_ArcherTamer.py`: Handles archery and animal taming.
+- `Class_Tamer.py`: Mage-combat pet tank (Taming/Lore 115+, Vet 30+, Magery 100+). Subclasses Class_Mage: Energy Bolt combat, meditation, corpse looting. Kites adjacent-only (backs off 3 tiles only when an enemy is directly next to it); while bandaging an injured pet (vet > 30, not hurt) it holds and keeps following the pet instead of backing off.
+- `Class_Bowyer.py`: Handles bow making.
+- `Class_Cook.py`: Handles cooking.
+- `Class_Lumberjack.py`: Handles woodcutting.
+- `Class_DiscordMage.py`: Specialized magic role.
+- `Class_WraithTamer.py`: Specialized taming role.
+- `Class_TreasureHunter.py`: Specialized looting role.
 
 ### `_Rail/` (Navigation Data)
 - One waypoint file per facet: `rail_felucca.txt`, `rail_trammel.txt`, `rail_ilshenar.txt`, `rail_malas.txt`, `rail_tokuno.txt`, `rail_termur.txt`. Format and activation rules are in the "Rail Walker" section above.

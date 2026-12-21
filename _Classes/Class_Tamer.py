@@ -1,11 +1,11 @@
 import time
 
-from _Roles.Role_Mage import Role_Mage
-import _Utils.Utils as Utils
+from _Classes.Class_Mage import Class_Mage
+import _Functions.Functions as Functions
 from _Data.Data_Items import bandageItemID, FACETS
 
 
-class Role_Tamer(Role_Mage):
+class Class_Tamer(Class_Mage):
     """
     Mage-combat Tamer (build: Animal Taming 120 / Animal Lore 120 / Veterinary 100 /
     Magery 100 / Eval Intel 100 / Meditation 80 / Resisting Spells 100).
@@ -13,7 +13,7 @@ class Role_Tamer(Role_Mage):
     Behaves like the Archer Tamer (pet bodyguard + rail walking + overweight recall)
     but with the Mage's combat logic: Energy Bolt casting, target stickiness, LOS
     gating, corpse tracking / safe looting and out-of-combat meditation - all
-    inherited from Role_Mage.
+    inherited from Class_Mage.
 
     Combat is the Mage's kiting loop (back off from melee, cast from range at
     9 tiles). Pet/ally care is a dedicated follow-and-bandage mode: own
@@ -64,10 +64,10 @@ class Role_Tamer(Role_Mage):
 
         # 1. Self heal / cure + bandage on self (every tick)
         self.HandleMageHealing()
-        Utils.HandleHealing()
+        Functions.HandleHealing()
 
         # 2. Overweight recall check - if we recall home, skip this tick
-        if Utils.HandleCombatOverweightRecall(self):
+        if Functions.HandleCombatOverweightRecall(self):
             self.api.Pause(0.5)
             return
 
@@ -75,15 +75,15 @@ class Role_Tamer(Role_Mage):
         #     one of their pets) is swinging at us - e.g. after a manual misclick -
         #     recall home. Pets do not follow player recalls, so the distance resets
         #     and it calms down; GetAggressiveMobs will never re-target it anyway.
-        if Utils.GetProtectedAggressors():
+        if Functions.GetProtectedAggressors():
             now = time.time()
             if now - self._petFrenzyRecallAt > 60.0:
                 self._petFrenzyRecallAt = now
                 self.api.SysMsg("Tamer: a friendly (guild char/pet) is attacking me! Emergency recall to break the loop.", 29)
-                Utils.SetWarModeSafe(False)
+                Functions.SetWarModeSafe(False)
                 self.api.CancelTarget()
                 self.lastTargetSerial = 0
-                if Utils.HandleCombatOverweightRecall(self, force=True):
+                if Functions.HandleCombatOverweightRecall(self, force=True):
                     self.api.Pause(0.5)
                     return
 
@@ -97,7 +97,7 @@ class Role_Tamer(Role_Mage):
             return
 
         # 4. Combat vs. Rail Walking
-        mobs = Utils.GetAggressiveMobs()
+        mobs = Functions.GetAggressiveMobs()
         self._updateMobWatch(mobs)
         if len(mobs) > 0 or self._corpseQueue:
             if len(mobs) > 0 and not self.wasInCombat:
@@ -125,7 +125,7 @@ class Role_Tamer(Role_Mage):
     PET_LEASH_DIST = 10.0   # tiles - beyond this from the pet we start chasing it
     PET_ARRIVE_DIST = 2.0   # tiles - once chasing, keep pathfinding until right next to it
 
-    # Door-aware chase. The old chase re-ran Utils.RunToTile toward the pet's
+    # Door-aware chase. The old chase re-ran Functions.RunToTile toward the pet's
     # tile; when a closed door blocked the route the client pathfinder failed
     # and RunToTile fell through to its directional-run fallback, which
     # sprinted us into the wall on the wrong side (the "Opening door..." spam
@@ -152,7 +152,7 @@ class Role_Tamer(Role_Mage):
 
         The chase is door-aware (see the LEASH_* constants above): it paths to
         the LIVE pet (PathfindEntity) while the client can see it and to its
-        last known position (Utils.GetPetLastKnown) while it cannot; if we
+        last known position (Functions.GetPetLastKnown) while it cannot; if we
         stall (closed door / unreachable spot) it opens a nearby door, backs
         off and retries, and after LEASH_GIVEUP_SEC without success it pauses
         the leash entirely so rail walking / meditation continue instead of
@@ -167,7 +167,7 @@ class Role_Tamer(Role_Mage):
         except Exception:
             return False
 
-        pet = Utils.GetCachedPet()
+        pet = Functions.GetCachedPet()
         if pet is not None:
             # Pet in client sight - chase its live position
             try:
@@ -175,7 +175,7 @@ class Role_Tamer(Role_Mage):
                 z = getattr(pet, "Z", None)
                 dist = getattr(pet, "Distance", None)
                 if dist is None:
-                    dist = Utils.Distance(px, py, x, y)
+                    dist = Functions.Distance(px, py, x, y)
             except Exception:
                 return False
             if dist <= self.PET_ARRIVE_DIST:
@@ -186,12 +186,12 @@ class Role_Tamer(Role_Mage):
         else:
             # Pet NOT in client sight (stuck in another room etc.) - chase its
             # last known position so we don't rail-walk past and lose it for good
-            last = Utils.GetPetLastKnown()
+            last = Functions.GetPetLastKnown()
             if last is None:
                 self._ResetLeashChase()
                 return False
             x, y, z, _age = last
-            if Utils.Distance(px, py, x, y) <= self.PET_ARRIVE_DIST + 1.0:
+            if Functions.Distance(px, py, x, y) <= self.PET_ARRIVE_DIST + 1.0:
                 # At the last known spot and the pet is still unseen - stop and wait
                 self._ResetLeashChase()
                 return False
@@ -326,7 +326,7 @@ class Role_Tamer(Role_Mage):
                 data = it.GetItemData()
                 if data is None or not getattr(data, "IsDoor", False):
                     continue
-                d = Utils.Distance(px, py, int(it.X), int(it.Y))
+                d = Functions.Distance(px, py, int(it.X), int(it.Y))
                 if d < best_dist:
                     best_dist = d
                     best_serial = int(getattr(it, "Serial", 0) or 0)
@@ -410,7 +410,7 @@ class Role_Tamer(Role_Mage):
         if not serial or serial == self._petAttackSerial:
             return
         self._petAttackSerial = serial
-        Utils.SetWarModeSafe(True)
+        Functions.SetWarModeSafe(True)
         self.api.Attack(serial)          # sends the guard-mode pet in
         self._CancelCharge()
         self.api.Pause(0.2)
@@ -462,7 +462,7 @@ class Role_Tamer(Role_Mage):
         try:
             d = getattr(m, "Distance", None)
             if d is None:
-                d = Utils.Distance(int(self.api.Player.X), int(self.api.Player.Y),
+                d = Functions.Distance(int(self.api.Player.X), int(self.api.Player.Y),
                                    int(m.X), int(m.Y))
             return d
         except Exception:
@@ -478,7 +478,7 @@ class Role_Tamer(Role_Mage):
         strands the pet and drags the fight elsewhere, which is more dangerous
         than holding.
         """
-        if Utils.GetSkill('Veterinary') <= 30.0:
+        if Functions.GetSkill('Veterinary') <= 30.0:
             return False
         try:
             hits = getattr(self.api.Player, "Hits", 0) or 0
@@ -492,7 +492,7 @@ class Role_Tamer(Role_Mage):
         # tick's care check did not engage).
         if self._careSerial or self._careFollowing:
             return True
-        pet = Utils.GetCachedPet()
+        pet = Functions.GetCachedPet()
         frac = self._HpFrac(pet) if pet is not None else None
         return frac is not None and frac < self.PET_BANDAGE_HP_PCT
 
@@ -520,7 +520,7 @@ class Role_Tamer(Role_Mage):
         self._GreatHealAllies(mobiles)
 
         # 1) Own pet first: below 85% -> care mode on it
-        pet = Utils.GetCachedPet()
+        pet = Functions.GetCachedPet()
         frac = self._HpFrac(pet) if pet is not None else None
         target = pet if (frac is not None and frac < self.PET_BANDAGE_HP_PCT) else None
         if target is None:
@@ -552,7 +552,7 @@ class Role_Tamer(Role_Mage):
             try:
                 x, y = int(target.X), int(target.Y)
                 z = getattr(target, "Z", None)
-                Utils.RunToTile(x, y, z, exact=True)
+                Functions.RunToTile(x, y, z, exact=True)
             except Exception:
                 pass
             return True
@@ -590,7 +590,7 @@ class Role_Tamer(Role_Mage):
         keyword. No hardcoded serials or guild-name lists - works for any
         guildmate / friend's pet that wanders into range."""
         my_serial = int(getattr(self.api.Player, "Serial", 0) or 0)
-        pet = Utils.GetCachedPet()
+        pet = Functions.GetCachedPet()
         my_pet_serial = int(getattr(pet, "Serial", 0) or 0) if pet is not None else 0
         best = None
         for m in mobiles:
@@ -600,7 +600,7 @@ class Role_Tamer(Role_Mage):
                 continue
             if not s or s == my_serial or s == my_pet_serial:
                 continue
-            if not Utils.IsAllyMobile(m) or not Utils.IsPetMobile(m):
+            if not Functions.IsAllyMobile(m) or not Functions.IsPetMobile(m):
                 continue
             if getattr(m, "IsDead", False):
                 continue
@@ -617,9 +617,9 @@ class Role_Tamer(Role_Mage):
         Ally = ally notoriety (the dynamic test Training.py's Veterinary /
         guildmate healing uses); humanoid characters only - anything that
         looks like a pet gets bandages instead. No name list required."""
-        if not mobiles or not Utils.CheckTimer('guildHealTimer'):
+        if not mobiles or not Functions.CheckTimer('guildHealTimer'):
             return False
-        magery = Utils.GetSkill('Magery')
+        magery = Functions.GetSkill('Magery')
         mana = getattr(self.api.Player, "Mana", 0) or 0
         if magery < 50.0 or mana < 11:
             return False
@@ -630,7 +630,7 @@ class Role_Tamer(Role_Mage):
                     continue
             except Exception:
                 continue
-            if not Utils.IsAllyMobile(m) or Utils.IsPetMobile(m):
+            if not Functions.IsAllyMobile(m) or Functions.IsPetMobile(m):
                 continue            # pets get bandages; only characters get spells
             frac = self._HpFrac(m)
             if frac is None or frac >= self.GUILD_CHAR_HP_PCT:
@@ -639,9 +639,9 @@ class Role_Tamer(Role_Mage):
             self.api.CastSpell('Greater Heal')
             if self.api.WaitForTarget(timeout=2.2):
                 self.api.Target(m.Serial)
-                Utils.SetTimer('guildHealTimer', 3.0)
+                Functions.SetTimer('guildHealTimer', 3.0)
                 return True
-            Utils.SetTimer('guildHealTimer', 1.5)   # acquisition failed - retry soon
+            Functions.SetTimer('guildHealTimer', 1.5)   # acquisition failed - retry soon
             return False
         return False
 
@@ -651,9 +651,9 @@ class Role_Tamer(Role_Mage):
         Target by serial (WaitForTarget proved unreliable in this client).
         Re-applies after a 1.4s pad so each bandage lands as the fixed 2.0s
         bandage timer expires: 0.6s wait + 1.4s delay = one 2.0s cycle."""
-        if not Utils.CheckTimer('petBandageTimer'):
+        if not Functions.CheckTimer('petBandageTimer'):
             return False
-        bp = Utils.GetBackpack()
+        bp = Functions.GetBackpack()
         bandage = self.api.FindType(bandageItemID, bp)
         if not bandage:
             return False
@@ -663,5 +663,5 @@ class Role_Tamer(Role_Mage):
         self.api.UseObject(bandage_serial)
         time.sleep(self.BANDAGE_TARGET_WAIT)       # target cursor grace / latency
         self.api.Target(m.Serial)
-        Utils.SetTimer('petBandageTimer', self.BANDAGE_REAPPLY_DELAY)
+        Functions.SetTimer('petBandageTimer', self.BANDAGE_REAPPLY_DELAY)
         return True

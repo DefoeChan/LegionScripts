@@ -1,12 +1,12 @@
 import os
 import re
 
-from _Roles.Role_Base import RoleBase
+from _Classes.Class_Base import ClassBase
 from _Data.Data_Items import FACETS
-import _Utils.Utils as Utils
+import _Functions.Functions as Functions
 
 
-class Role_RailWalker(RoleBase):
+class RailWalker(ClassBase):
     """
     Rail Walker -- walks pre-saved waypoint "rails" for whatever facet the character is on.
 
@@ -50,7 +50,7 @@ class Role_RailWalker(RoleBase):
     mobs remain (unreachable ones are temp-ignored) the walker resumes toward the SAME
     waypoint it was heading for.
 
-    Movement reuses the shared Utils.RunToTile() helper, so it paths exactly like your
+    Movement reuses the shared Functions.RunToTile() helper, so it paths exactly like your
     Miner/Mage/Knight do (TazUO client pathfinder with built-in stuck recovery).
     """
 
@@ -132,7 +132,7 @@ class Role_RailWalker(RoleBase):
     # ------------------------------------------------------------------ #
     def _rail_file_path(self, facet_name):
         """On-disk path for a facet's rail file; tries lowercase then the legacy capital name."""
-        base = os.path.dirname(os.path.abspath(__file__))          # .../_Roles
+        base = os.path.dirname(os.path.abspath(__file__))          # .../_Classes
         rail_dir = os.path.join(os.path.dirname(base), "_Rail")     # .../_Rail
         primary = f"rail_{facet_name.lower()}.txt"
         for name in (primary, f"Rail_{facet_name}.txt"):
@@ -277,7 +277,7 @@ class Role_RailWalker(RoleBase):
         if self.wp_index != -1 and self.active_area:
             # (a) Teleport: position jumped an implausible distance within a single tick.
             if self._last_seen_pos is not None:
-                jump = Utils.Distance(px, py, self._last_seen_pos[0], self._last_seen_pos[1])
+                jump = Functions.Distance(px, py, self._last_seen_pos[0], self._last_seen_pos[1])
                 if jump > self.RAIL_TELEPORT_JUMP_TILES:
                     self.api.SysMsg(
                         f"Rail Walker: Jumped ~{jump} tiles (recall/gate); "
@@ -331,7 +331,7 @@ class Role_RailWalker(RoleBase):
         # Felucca: a 3x3 around the WP is acceptable; every other facet requires
         # standing on the exact tile (radius 0).
         radius = self.ARRIVE_RADIUS_FELUCCA if self.facet_name == "Felucca" else self.ARRIVE_RADIUS_EXACT
-        if Utils.Distance(px, py, tx, ty) <= radius:
+        if Functions.Distance(px, py, tx, ty) <= radius:
             self.wp_index += 1
             self._wp_wait = 0
             return
@@ -341,7 +341,7 @@ class Role_RailWalker(RoleBase):
         # within 2 tiles, instead of trusting the client pathfinder's short stop.
         # tz is passed through only when the waypoint line gave an explicit Z floor.
         # Felucca: walk (guards aggro on running); everywhere else: run for speed.
-        Utils.RunToTile(tx, ty, z=tz, exact=(self.facet_name != "Felucca"),
+        Functions.RunToTile(tx, ty, z=tz, exact=(self.facet_name != "Felucca"),
                         use_walk=(self.facet_name == "Felucca"))
 
         # Give up ONLY when we are genuinely stuck, never on a fixed wall-clock timer.
@@ -351,7 +351,7 @@ class Role_RailWalker(RoleBase):
         #   new target  -> fresh baseline | closer  -> progress, reset
         #   farther     -> combat detour, re-baseline (do NOT count as stuck)
         #   flat dist   -> no movement this tick -> count toward "stuck"
-        cur_dist = Utils.Distance(px, py, tx, ty)
+        cur_dist = Functions.Distance(px, py, tx, ty)
         if self._wp_target != (tx, ty):
             self._wp_target = (tx, ty)
             self._wp_last_dist = cur_dist
@@ -432,46 +432,46 @@ class Role_RailWalker(RoleBase):
 
     def _recall_home(self):
         """Recall home (Bleu book) and walk to the Bleu Castle drop-off."""
-        if Utils.RecallHomeUsingBook():
-            Utils.PathfindToHomeCoord(timeout_sec=25.0)
+        if Functions.RecallHomeUsingBook():
+            Functions.PathfindToHomeCoord(timeout_sec=25.0)
             self.api.SysMsg("Rail Walker: At home (Bleu Castle). Standing by.", 65)
 
     def _unload_and_deploy(self):
         """Recall home, unload combat loot, then recall to a dungeon farming spot."""
-        bp = Utils.GetBackpack()
-        if not Utils.RecallHomeUsingBook():
+        bp = Functions.GetBackpack()
+        if not Functions.RecallHomeUsingBook():
             self.api.SysMsg("Rail Walker: UNLOAD could not recall home; will retry on the next rail.", 33)
             return
-        Utils.PathfindToHomeCoord(timeout_sec=25.0)
-        if not Utils.AtHomeUnloadSpot():
+        Functions.PathfindToHomeCoord(timeout_sec=25.0)
+        if not Functions.AtHomeUnloadSpot():
             self.api.SysMsg("Rail Walker: NOT on the exact home unload spot - nothing unloaded; will retry next rail.", 33)
             return
 
         # Unload combat loot (gold + rare gems).
-        if Utils.GetTotalGoldCountInBackpack(bp) > 0:
-            Utils.UnloadGoldFromBackpack(bp, Utils.goldBagSerial, max_passes=4)
-        if Utils.GetTotalRareGemCountInBackpack(bp) > 0:
-            Utils.UnloadGemsFromBackpack(bp, Utils.CRAFTING_RESOURCES_BAG, max_passes=3)
+        if Functions.GetTotalGoldCountInBackpack(bp) > 0:
+            Functions.UnloadGoldFromBackpack(bp, Functions.goldBagSerial, max_passes=4)
+        if Functions.GetTotalRareGemCountInBackpack(bp) > 0:
+            Functions.UnloadGemsFromBackpack(bp, Functions.CRAFTING_RESOURCES_BAG, max_passes=3)
 
         # Cut every hide looted from mobs, then offload all cut leather (0x1081) to the secured Leather Bag at home.
-        Utils.CutHidesToLeather(max_cuts=200, store=False)   # cut all hides; leave leather in pack
-        Utils.OffloadLeatherToBag(bp)                        # move all 0x1081 into LEATHER_BAG (secured bag at home)
-        Utils.OffloadFoodToFridge(bp)                        # meat & apples -> Fridge (secured container at home)
+        Functions.CutHidesToLeather(max_cuts=200, store=False)   # cut all hides; leave leather in pack
+        Functions.OffloadLeatherToBag(bp)                        # move all 0x1081 into LEATHER_BAG (secured bag at home)
+        Functions.OffloadFoodToFridge(bp)                        # meat & apples -> Fridge (secured container at home)
 
         # Feed the pet NOW, while still at home: this whole unload runs synchronously inside
         # main_loop, so the orchestrator's per-tick feed check only runs again AFTER we've
         # recalled away. The fridge is reachable in this window and nowhere else.
-        Utils.FeedPetIfNeeded(getattr(self, "owner_role", None) or self, at_home=True)
+        Functions.FeedPetIfNeeded(getattr(self, "owner_role", None) or self, at_home=True)
 
         # Deploy to a dungeon farming spot via the "Hunting ..." runebooks.
-        huntingBooks = Utils.GetHuntingRunebooks() if Utils.ENABLE_HUNTING_RUNEBOOK_RECALL else []
+        huntingBooks = Functions.GetHuntingRunebooks() if Functions.ENABLE_HUNTING_RUNEBOOK_RECALL else []
         if huntingBooks:
             # use-count based rotation; HuntingSpotForUse scans the books for marked
             # runes (all 1-16) and never uses unmarked ones
-            spot = Utils.HuntingSpotForUse(self.deploy_rune_index, huntingBooks)
+            spot = Functions.HuntingSpotForUse(self.deploy_rune_index, huntingBooks)
             self.deploy_rune_index += 1
             self.api.SysMsg(f"Rail Walker: Deploying to dungeon farming spot #{spot}.", 65)
-            Utils.RecallToHuntingSpot(self, spot, requiredMana=20)
+            Functions.RecallToHuntingSpot(self, spot, requiredMana=20)
         else:
             self.api.SysMsg(
                 "Rail Walker: Unloaded at home. Deploy recall not active "
@@ -492,7 +492,7 @@ class Role_RailWalker(RoleBase):
             if box is None or not self._in_box(box, px, py):
                 continue
             wps = data["wps"]
-            closest = min(Utils.Distance(px, py, int(wp["X"]), int(wp["Y"])) for wp in wps)
+            closest = min(Functions.Distance(px, py, int(wp["X"]), int(wp["Y"])) for wp in wps)
             if closest < best_dist:
                 best_area, best_list, best_dist = area, wps, closest
 

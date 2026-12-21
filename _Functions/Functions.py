@@ -917,7 +917,7 @@ def GetHomeBagWaypoint():
     The old hardcoded home coordinate is gone. The single source of
     truth is now the [Tokuno - Bleu Castle] route in _Rail/ -- its FINAL waypoint
     is where you stand to unload. Returns (x, y, z) or None if not found."""
-    base = os.path.dirname(os.path.abspath(__file__))          # .../_Utils
+    base = os.path.dirname(os.path.abspath(__file__))          # .../_Functions
     rail_dir = os.path.join(os.path.dirname(base), "_Rail")     # .../_Rail
     if not os.path.isdir(rail_dir):
         return None
@@ -1127,11 +1127,11 @@ def GetGuildCharacterNames():
 _friends_file_entries = {}   # {serial: {"Name": str, "DateAdded": str}}
 
 def GetFriendsFilePath():
-    base = os.path.dirname(os.path.abspath(__file__))          # .../_Utils
+    base = os.path.dirname(os.path.abspath(__file__))          # .../_Functions
     return os.path.join(os.path.dirname(base), "_Data", "friends.json")
 
 def _GetLegacyFriendsTxtPath():
-    base = os.path.dirname(os.path.abspath(__file__))          # .../_Utils
+    base = os.path.dirname(os.path.abspath(__file__))          # .../_Functions
     return os.path.join(os.path.dirname(base), "_Data", "friends.txt")
 
 def _NowUtcStamp():
@@ -2650,7 +2650,7 @@ def RecallHomeUsingBook(max_attempts=5):
             while not api.StopRequested and api.Player.Mana < requiredMana and botActive and not api.Player.IsDead:
                 if len(GetAggressiveMobs()) > 0:
                     # In the modular layout, `characterRole` and the combat handlers live on the
-                    # role instance (bound in Automation.main), not in Utils' globals. Resolve them
+                    # role instance (bound in Automation.main), not in Functions' globals. Resolve them
                     # defensively so an unbound name degrades to "just wait for mana" instead of
                     # raising NameError while we stand at home full of gold.
                     _role = globals().get("characterRole", "")

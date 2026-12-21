@@ -1,0 +1,79 @@
+# Class: Miner
+# Source of truth: Google Sheet 'Ultima Online', tab 'Class - Miner'
+# Edit the sheet, then re-sync. Do not hand-edit this file.
+
+[ELITE]
+Skills:
+  Mining: 100
+  Animal Taming: 105
+  Animal Lore: 105
+  Archery: 120
+  Chivalry: 115
+  Tactics: 100
+  Focus: 75
+Stats:
+  Strength: 120
+  Dexterity: 90
+  Intelligence: 20
+
+[ARMY]
+Skills:
+  Mining: 100
+  Animal Taming: 100
+  Animal Lore: 100
+  Archery: 100
+  Chivalry: 100
+  Tactics: 100
+  Focus: 100
+Stats:
+  Strength: 120
+  Dexterity: 90
+  Intelligence: 20
+
+[ROOKIE]
+Skills:
+  Mining: 25
+  Animal Taming: 40
+  Animal Lore: 40
+  Archery: 40
+  Chivalry: 40
+  Tactics: 40
+  Focus: 0
+Stats:
+  Strength: 115
+  Dexterity: 90
+  Intelligence: 20
+
+[GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
+  Right Hand: Mace Fighting Weapons  --  Hit Mana Leech 40%, Hit Stamina Leech 40%, Swing Speed Increase 40%
+  Left Hand: <empty>
+  Head: Platemail  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Neck: Platemail  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Chest: Platemail  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Sleeves: Platemail  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Gloves: Gloves of Mining  --  Mining 15
+  Leggings: Platemail  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Footwear: <empty>
+  Bracelet: <empty>
+  Ring: <empty>
+  Talisman: <empty>
+  Robe: <empty>
+  Earrings: <empty>
+  Sash: <empty>
+  Belt: <empty>
+  Shirt: <empty>
+  Skirt: <empty>
+  Back: Cloak
+
+[BACKPACK]  # restock from Castle bags before hunting/farming
+  Reagents: 0
+  Bandages: 0
+  Arrows: 0
+  Bolts: 0
+  Meat: 0
+  Apple: 1
+
+[GEAR PROPERTY TOTALS]  # target sums across ALL gear
+  Lower Reagent Cost: 100%
+  Lower Mana Cost: 40%
+  Mana Increase: 30

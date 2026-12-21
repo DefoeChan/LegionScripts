@@ -1,0 +1,76 @@
+# Class: Discord Mage
+# Source of truth: Google Sheet 'Ultima Online', tab 'Class - Discord Mage'
+# Edit the sheet, then re-sync. Do not hand-edit this file.
+
+[ELITE]
+Skills:
+  Magery: 120
+  Eval Intel: 120
+  Spellweaving: 120
+  Spirit Speak: 120
+  Musicianship: 120
+  Discordance: 120
+Stats:
+  Strength: 120
+  Dexterity: 10
+  Intelligence: 125
+
+[ARMY]
+Skills:
+  Magery: 100
+  Eval Intel: 100
+  Spellweaving: 100
+  Spirit Speak: 100
+  Musicianship: 100
+  Discordance: 100
+Stats:
+  Strength: 95
+  Dexterity: 10
+  Intelligence: 125
+
+[ROOKIE]
+Skills:
+  Magery: 40
+  Eval Intel: 0
+  Spellweaving: 0
+  Spirit Speak: 40
+  Musicianship: 25
+  Discordance: 25
+Stats:
+  Strength: 95
+  Dexterity: 10
+  Intelligence: 115
+
+[GEAR]  # shared by all tiers: what to wear, and preferred properties per piece
+  Right Hand: <empty>
+  Left Hand: <empty>
+  Head: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Neck: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Chest: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Sleeves: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Gloves: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Leggings: <empty>  --  Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8
+  Footwear: <empty>
+  Bracelet: <empty>
+  Ring: <empty>
+  Talisman: <empty>
+  Robe: <empty>
+  Earrings: <empty>
+  Sash: <empty>
+  Belt: <empty>
+  Shirt: <empty>
+  Skirt: <empty>
+  Back: Cloak
+
+[BACKPACK]  # restock from Castle bags before hunting/farming
+  Reagents: 0
+  Bandages: 0
+  Arrows: 0
+  Bolts: 0
+  Meat: 0
+  Apple: 0
+
+[GEAR PROPERTY TOTALS]  # target sums across ALL gear
+  Lower Reagent Cost: 100%
+  Lower Mana Cost: 40%
+  Mana Increase: 30

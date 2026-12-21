@@ -16,7 +16,7 @@ ACCEPT_LARGE_BODS = True            # Accept Large BODs when offered by vendors
 WAYPOINT_DETECT_RANGE = 6           # Tile radius to detect and lock onto a rail-walking area set
 
 # Mage Kiting Distance Settings
-MAGE_MIN_SAFE_DIST = 5              # ArcherTamer kite trigger; the Mage/Tamer back-off rule is adjacent-only + 3 tiles (see Role_Mage)
+MAGE_MIN_SAFE_DIST = 5              # ArcherTamer kite trigger; the Mage/Tamer back-off rule is adjacent-only + 3 tiles (see Class_Mage)
 MAGE_MAX_CAST_DIST = 8              # Move closer only if target is > 8 tiles away
 
 # Combat Runebook Recall Toggle - recalls to a "Hunting ..." runebook spot after unloading at home
@@ -28,7 +28,7 @@ ENABLE_HUNTING_RUNEBOOK_RECALL = True
 HUNTING_MARKED_RUNES_PER_BOOK = 16
 
 # Home drop-off (bag) location is read from the '[Tokuno - Bleu Castle]' rail in
-# _Rail/ (see Utils.GetHomeBagWaypoint). No hardcoded coordinate here.
+# _Rail/ (see Functions.GetHomeBagWaypoint). No hardcoded coordinate here.
 
 # Stock Targets
 PICKAXE_STOCK_TARGET = 100

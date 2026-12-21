@@ -1,7 +1,7 @@
-from _Roles.Role_Base import RoleBase
-import _Utils.Utils as Utils
+from _Classes.Class_Base import ClassBase
+import _Functions.Functions as Functions
 
-class Role_Bowyer(RoleBase):
+class Class_Bowyer(ClassBase):
     def __init__(self, api):
         super().__init__(api)
         self.name = "Bowyer"
