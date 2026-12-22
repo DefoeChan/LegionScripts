@@ -399,7 +399,7 @@ def UnloadAutoLoot(bp=None):
             bp = GetBackpack()
         if not bp:
             return
-        by_graphic = [(12592, EarsBag), (12591, EarsBag), (9908, DragonScalesBag),
+        by_graphic = [(12592, EarsBag), (12591, EarsBag), (9908, CraftingResourcesBag),
                       (2545, FridgeBag), (5356, TreasureMapBag),
                       (7163, FridgeBag), (3903, FridgeBag),
                       (3885, CraftingResourcesBag), (3873, CraftingResourcesBag),
@@ -583,12 +583,12 @@ def MoveAllTypeFromBackpackToContainer(graphic, bp, dest_serial, label="item", k
 
 def OffloadLeatherToBag(bp=None):
         """Move all cut leather (graphic CUT_LEATHER_ID = 0x1081, any hue) out of the backpack into
-        the dedicated LeatherBag. Called at home when unloading loot. No-ops if there's nothing to move."""
+        the dedicated CraftingResourcesBag. Called at home when unloading loot. No-ops if there's nothing to move."""
         bp = bp or GetBackpack()
         if not bp:
             return
         if CountTypeInContainer(CUT_LEATHER_ID, bp) > 0:
-            MoveAllTypeFromBackpackToContainer(CUT_LEATHER_ID, bp, LeatherBag, "Cut Leather")
+            MoveAllTypeFromBackpackToContainer(CUT_LEATHER_ID, bp, CraftingResourcesBag, "Cut Leather")
 
 
 def EnsureToolRetainedInBackpack(graphic, bp, supply_bag_serial, label="tool"):
@@ -1956,7 +1956,7 @@ def NoteTarget(serial, x, y):
 
 def FieldCutHides(check_interval=3.0):
         """Continuously cut hides autoloooted into the backpack while in the field (all of them),
-        reducing weight. The resulting leather stays in the pack and is offloaded to LeatherBag
+        reducing weight. The resulting leather stays in the pack and is offloaded to CraftingResourcesBag
         only when the character arrives home. Throttled to at most once per check_interval seconds
         so it can be called from the main loop every tick. Called for every role."""
         if not CheckTimer('fieldCutCheck'):          # timer still counting -> skip this tick
