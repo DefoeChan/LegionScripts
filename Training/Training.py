@@ -295,10 +295,16 @@ CHIVALRY_TIERS = [
     (120.0, "Noble Sacrifice",  20)    # drops caster HP/Mana/Stam to 1 when it heals someone
 ]
 
-# Stage 11/12: Bushido & Ninjitsu skill rolls that need no enemy target
-# (ML-era UO removed the old stances like Honor Gain / Ghost Form /
-# Invisible Blades; these self-only skill rolls are the home-trainable ones)
-BUSHIDO_SELF_MOVES = ["Light Strike", "Shadow Strike"]
+# Stage 11: Bushido training by skill tier (all self-cast moves, no enemy needed).
+# Ranges per UOGuide: 30-60 Confidence, 60-75 Counter Attack, 75-105 Evasion,
+# 105-120 Momentum Strike. Below 30 only an NPC Samurai trainer works.
+# (Light/Heavy Strike need an enemy; there is no "Shadow Strike".)
+BUSHIDO_TIERS = [
+    (30.0, 60.0, "Confidence", 11.0),
+    (60.0, 75.0, "Counter Attack", 11.0),
+    (75.0, 105.0, "Evasion", 31.0),        # Evasion has a long (~30s) cooldown
+    (105.0, 999.0, "Momentum Strike", 11.0),
+]
 NINJITSU_SELF_MOVES = ["Evade", "Ghost Attack"]
 MOVE_COOLDOWN_SEC = 11.0            # Wait between move uses (server cooldown is ~10s)
 
@@ -1767,17 +1773,24 @@ def train_bushido():
         API.SysMsg("Skipping Bushido (not set to Up or already at cap).", 68)
         return
 
-    skill_cap = get_skill_cap("Bushido")
-    API.SysMsg(f"[Bushido] Cycling {', '.join(BUSHIDO_SELF_MOVES)} (no enemy needed). Skill: {get_skill_value('Bushido'):.1f} / {skill_cap:.1f}", 66)
+    if get_skill_value("Bushido") < 30.0:
+        API.SysMsg("[Bushido] Below 30 - only an NPC Samurai trainer can raise it. Skipping.", 68)
+        return
 
-    move_index = 0
+    API.SysMsg(f"[Bushido] Training by tier (Confidence/Counter Attack/Evasion/Momentum Strike). Skill: {get_skill_value('Bushido'):.1f} / {get_skill_cap('Bushido'):.1f}", 66)
+
     while should_train_skill("Bushido") and not API.Player.IsDead:
-        move_name = BUSHIDO_SELF_MOVES[move_index % len(BUSHIDO_SELF_MOVES)]
-        move_index += 1
+        skill = get_skill_value("Bushido")
+        move_name, cooldown = None, MOVE_COOLDOWN_SEC
+        for low, high, name, cd in BUSHIDO_TIERS:
+            if low <= skill < high:
+                move_name, cooldown = name, cd
+                break
+        if move_name is None:  # past the last tier (e.g. 120+)
+            move_name, cooldown = "Momentum Strike", MOVE_COOLDOWN_SEC
 
         cast_named_spell(move_name, 0)
-        # Bushido moves share a ~10s server cooldown; wait it out each round.
-        API.Pause(MOVE_COOLDOWN_SEC)
+        API.Pause(cooldown)
 
     if not API.Player.IsDead:
         API.SysMsg(f"Bushido training finished! Current skill: {get_skill_value('Bushido'):.1f}", 65)
