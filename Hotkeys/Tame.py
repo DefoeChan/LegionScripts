@@ -19,6 +19,7 @@ import time
 TARGET_TIMEOUT = 10.0            # seconds to let you click the animal
 ATTEMPT_TIMEOUT = 15.0           # max seconds to wait for a taming result per attempt
 RETRY_DELAY = 0.0                # delay before an angry retry (0 = immediate)
+MAX_DISTANCE = 10                # tiles: keep retrying while within this; stop only beyond it
 SKILL_NAME = "Animal Taming"
 
 SUCCESS_KEYWORDS = [
@@ -121,6 +122,14 @@ def main():
             return
 
         if result == "too_far":
+            # Server said "too far away" but the beast may still be in reach:
+            # only stop if it is genuinely beyond MAX_DISTANCE tiles.
+            animal = API.FindMobile(serial)
+            if animal is not None and animal.Distance <= MAX_DISTANCE:
+                API.SysMsg("Too far away (" + str(animal.Distance) + " tiles) - still within " + str(MAX_DISTANCE) + ", retrying...", 68)
+                retries += 1
+                API.Pause(0.5)
+                continue
             API.SysMsg("Too far away from " + animal_name + " - script stopped.", 33)
             return
 
