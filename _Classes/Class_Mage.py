@@ -30,11 +30,11 @@ class Class_Mage(ClassBase):
     - Walks the facet rail whenever no hostile mobs are around (delegated to
       RailWalker, same as the Knight).
 
-    Class_DiscordMage subclasses this and flips is_discord_mage = True to add
+    Class_DiscordTamer subclasses this and flips is_discord_mage = True to add
     the Discordance / Peacemaking debuff step before the spell rotation.
     """
 
-    # Flipped to True by Class_DiscordMage
+    # Flipped to True by Class_DiscordTamer
     is_discord_mage = False
 
     # Roles can opt out of kiting entirely (kites_enemies = False), or suppress
@@ -334,7 +334,7 @@ class Class_Mage(ClassBase):
     # ------------------------------------------------------------------ #
     def HandleMageCombat(self):
         """
-        Ranged Mage / Discord Mage combat:
+        Ranged Mage / Discord Tamer combat:
         - Never uses WarMode / API.Attack() so the client never rushes into melee range.
         - Backs off ONLY when an enemy is directly next to us (adjacent tile),
           with a short 3-tile step-back (MAGE_BACKOFF_TRIGGER_DIST / MAGE_BACKOFF_STEP).
@@ -446,7 +446,7 @@ class Class_Mage(ClassBase):
             Functions.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
-        # 6. Discordance / Peacemaking debuff if Discord Mage
+        # 6. Discordance debuff if Discord Tamer
         if self.is_discord_mage:
             self.TryBardDebuffTarget(targetToAttack)
 
@@ -515,10 +515,10 @@ class Class_Mage(ClassBase):
         return False
 
     # ------------------------------------------------------------------ #
-    #  Bard Debuff (Discord Mage only)
+    #  Bard Debuff (Discord Tamer only)
     # ------------------------------------------------------------------ #
     def TryBardDebuffTarget(self, target):
-        """Applies Discordance or Peacemaking for Discord Mage before/during combat."""
+        """Applies Discordance for Discord Tamer before/during combat."""
         if not target or target.Distance > 10:
             return False
 
@@ -565,7 +565,7 @@ class Class_Mage(ClassBase):
     #  Self Healing
     # ------------------------------------------------------------------ #
     def HandleMageHealing(self):
-        """Handles self-cure and self-healing for Mage / Discord Mage roles."""
+        """Handles self-cure and self-healing for Mage / Discord Tamer roles."""
         if not Functions.CheckTimer('mageHealTimer'):
             return False
 

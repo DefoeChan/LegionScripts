@@ -5,10 +5,10 @@ import _Functions.Functions as Functions
 from _Data.Data_Items import bandageItemID, FACETS
 
 
-class Class_Tamer(Class_Mage):
+class Class_DiscordTamer(Class_Mage):
     """
     Mage-combat Tamer (build: Animal Taming 120 / Animal Lore 120 / Veterinary 100 /
-    Magery 100 / Eval Intel 100 / Meditation 80 / Resisting Spells 100).
+    Magery 100 / Meditation 70 / Musicianship 120 / Discordance 120).
 
     Behaves like the Archer Tamer (pet bodyguard + rail walking + overweight recall)
     but with the Mage's combat logic: Energy Bolt casting, target stickiness, LOS
@@ -32,7 +32,8 @@ class Class_Tamer(Class_Mage):
 
     def __init__(self, api):
         super().__init__(api)
-        self.name = "Tamer"
+        self.name = "DiscordTamer"
+        self.is_discord_mage = True  # Discordance debuff step (Class_Mage)
         self.kites_enemies = True    # kite like the Mage; hug the pet only when it's hurt
         self._petAggroHoldSerial = 0  # target whose first spell was already held
         self._petAttackSerial = 0     # target the guard-mode pet was already sent at

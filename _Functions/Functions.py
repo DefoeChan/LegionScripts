@@ -2005,7 +2005,7 @@ def IsWaitingForLoot(mobs):
 
 
 def TryBardDebuffTarget(target):
-        """Applies Discordance or Peacemaking for Discord Mage before/during combat."""
+        """Applies Discordance for Discord Tamer before/during combat."""
         if not target or target.Distance > 10:
             return False
     
@@ -2703,7 +2703,7 @@ def RecallHomeUsingBook(max_attempts=5):
                     _role = globals().get("characterRole", "")
                     if _role == "Miner":
                         _handler = globals().get("HandleMinerDefense")
-                    elif _role in ("Discord Mage", "Mage"):
+                    elif _role in ("Discord Tamer", "Mage"):
                         _handler = globals().get("HandleMageCombat")
                     else:
                         _handler = globals().get("HandleWeaponCombat")

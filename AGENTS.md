@@ -63,11 +63,10 @@ Each file contains a class inheriting from `ClassBase` (`Class_Base.py`), defini
 - `Class_Mage.py`: Handles combat, magery, and meditation.
 - `Class_Knight.py`: Handles combat and tanking.
 - `Class_ArcherTamer.py`: Handles archery and animal taming.
-- `Class_Tamer.py`: Mage-combat pet tank (Taming/Lore 115+, Vet 30+, Magery 100+). Subclasses Class_Mage: Energy Bolt combat, meditation, corpse looting. Kites adjacent-only (backs off 3 tiles only when an enemy is directly next to it); while bandaging an injured pet (vet > 30, not hurt) it holds and keeps following the pet instead of backing off.
+- `Class_DiscordTamer.py`: Mage-combat pet tank (Taming/Lore 115+, Vet 30+, Magery 100+). Subclasses Class_Mage: Energy Bolt combat, meditation, corpse looting. Kites adjacent-only (backs off 3 tiles only when an enemy is directly next to it); while bandaging an injured pet (vet > 30, not hurt) it holds and keeps following the pet instead of backing off.
 - `Class_Bowyer.py`: Handles bow making.
 - `Class_Cook.py`: Handles cooking.
 - `Class_Lumberjack.py`: Handles woodcutting.
-- `Class_DiscordMage.py`: Specialized magic role.
 - `Class_WraithTamer.py`: Specialized taming role.
 - `Class_TreasureHunter.py`: Specialized looting role.
 

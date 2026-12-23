@@ -3,12 +3,11 @@ from _Classes.Class_Blacksmith import Class_Blacksmith
 from _Classes.Class_Mage import Class_Mage
 from _Classes.Class_Knight import Class_Knight
 from _Classes.Class_ArcherTamer import Class_ArcherTamer
-from _Classes.Class_DiscordMage import Class_DiscordMage
 from _Classes.Class_Cook import Class_Cook
 from _Classes.Class_Bowyer import Class_Bowyer
 from _Functions.RailWalker import RailWalker
 from _Classes.Class_Lumberjack import Class_Lumberjack
-from _Classes.Class_Tamer import Class_Tamer
+from _Classes.Class_DiscordTamer import Class_DiscordTamer
 from _Classes.Class_Miner import Class_Miner  # Placeholder for others
 
 class ClassFactory:
@@ -19,11 +18,10 @@ class ClassFactory:
         """
         roles = {
             "Archer Tamer": Class_ArcherTamer,
-            "Tamer": Class_Tamer,
+            "Discord Tamer": Class_DiscordTamer,
             "Knight": Class_Knight,
             "Mage": Class_Mage,
-            "Discord Mage": Class_DiscordMage,
-            "Miner": Class_Miner,
+                        "Miner": Class_Miner,
             "Lumberjack": Class_Lumberjack,
             "Blacksmith": Class_Blacksmith,
             "Bowyer": Class_Bowyer,

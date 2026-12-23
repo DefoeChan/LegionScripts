@@ -1,0 +1,73 @@
+# Discord Tamer - generated from Google Sheet 'Ultima Online', tab 'Class - Discord Tamer'
+# Source of truth: the sheet. Do not hand-edit.
+# Pet: Greater Dragon
+
+[ELITE]
+  Animal Taming: 120
+  Animal Lore: 120
+  Veterinary: 100
+  Magery: 100
+  Meditation: 70
+  Musicianship: 120
+  Discordance: 120
+  Strength: 120
+  Dexterity: 10
+  Intelligence: 125
+
+[ARMY]
+  Animal Taming: 105
+  Animal Lore: 105
+  Veterinary: 100
+  Magery: 100
+  Meditation: 100
+  Musicianship: 100
+  Discordance: 100
+  Strength: 95
+  Dexterity: 10
+  Intelligence: 125
+
+[ROOKIE]
+  Animal Taming: 30
+  Animal Lore: 30
+  Veterinary: 30
+  Magery: 40
+  Meditation: 0
+  Musicianship: 0
+  Discordance: 40
+  Strength: 95
+  Dexterity: 10
+  Intelligence: 120
+
+[GEAR]
+  TwoHanded: <empty>
+  OneHanded: <empty>
+  Helmet: <empty> [Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8]
+  Neck: <empty> [Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8]
+  Torso: <empty> [Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8]
+  Arms: <empty> [Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8]
+  Gloves: <empty> [Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8]
+  Pants: <empty> [Lower Reagent Cost 18%, Lower Mana Cost 6%, Mana Increase 8]
+  Shoes: <empty>
+  Bracelet: <empty>
+  Ring: <empty>
+  Talisman: <empty>
+  Robe: <empty>
+  Earrings: <empty>
+  Waist: <empty>
+  Waist: <empty>
+  Shirt: <empty>
+  Skirt: <empty>
+  Cloak: Cloak
+
+[BACKPACK]
+  Reagents: 0
+  Bandages: 200
+  Arrows: 0
+  Bolts: 0
+  Meat: 2
+  Apple: 2
+
+[GEAR PROPERTY TOTALS]
+  Lower Reagent Cost: 100%
+  Lower Mana Cost: 40%
+  Mana Increase: 30
