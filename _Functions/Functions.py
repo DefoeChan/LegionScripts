@@ -675,20 +675,6 @@ def IsArcherTamer():
         )
 
 
-def IsDiscordMage():
-        has_bard_debuff = (
-            GetSkill('Discordance') >= 100.0
-            or GetSkill('Peacemaking') >= 100.0
-        )
-        return (
-            GetSkill('Magery') >= 80.0
-            and GetEvalIntelSkill() >= 80.0
-            and GetSkill('Spirit Speak') >= 80.0
-            and GetSkill('Musicianship') >= 80.0
-            and has_bard_debuff
-        )
-
-
 def IsMage():
         return (
             GetSkill('Magery') >= 80.0
