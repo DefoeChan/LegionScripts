@@ -4,10 +4,11 @@
 # Companion to Training/Poison Pet.py, same cast pattern.
 #
 # On start it prompts you ONCE to click a target (pet, player, anything),
-# then repeatedly uses the Resisting Spells skill on that target back-to-back.
+# then repeatedly casts the Magery spell Clumsy on that target - each Clumsy
+# makes the TARGET roll their Resisting Spells skill, training it.
 #
-# Working sequence:
-#     API.UseSkill("Resisting Spells") -> API.WaitForTarget -> API.Target(serial)
+# Working sequence (same proven pattern as Poison Pet.py):
+#     API.CastSpell("Clumsy") -> short pause -> API.Target(serial)
 #
 # Resisting Spells deals NO damage - casts run back-to-back continuously.
 #
@@ -24,7 +25,7 @@ import time
 STOP_MESSAGE = "Stop Resist Assist"     # Exact guild-chat text that stops this script
 TARGET_TIMEOUT = 10.0                   # seconds to let you click the target at start
 PET_RANGE = 10                          # Max tiles to a valid target
-RESIST_MANA_COST = 0                    # Resisting Spells is a skill - no mana cost
+RESIST_MANA_COST = 5                    # Clumsy mana cost (1st circle Magery)
 RESIST_TARGET_WAIT = 0.6                # Seconds between CastSpell and clicking the target (cursor grace - keep as low as works)
 RESIST_RECOVERY_SEC = 0.25              # Tiny pause after targeting - minimum delay between casts
 STOP_CHECK_CHUNK = 0.5                  # Sleep chunk size while waiting (so the stop message is caught quickly)
@@ -128,14 +129,15 @@ def main():
             API.SysMsg("[Resist Assist] Not enough mana to cast Resisting Spells, retrying...", 68)
             continue
 
-        # Resisting Spells is a SKILL, not a spell: UseSkill, wait for the
-        # target cursor, then click the target by serial.
+        # Clumsy on the target: the target's Resisting Spells rolls each hit.
         if API.HasTarget():
             API.CancelTarget()
         API.ClearJournal()
-        API.UseSkill("Resisting Spells")
-        if API.WaitForTarget(timeout=4.0):
-            API.Target(serial)
+        API.CastSpell("Clumsy")
+        API.Pause(RESIST_TARGET_WAIT)
+        if API.StopRequested or API.Player.IsDead:
+            break
+        API.Target(serial)
         if API.StopRequested or API.Player.IsDead:
             break
         # Minimum gap before the next cast - chunked only enough to keep the
