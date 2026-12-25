@@ -27,7 +27,7 @@ TARGET_TIMEOUT = 10.0                   # seconds to let you click the target at
 PET_RANGE = 10                          # Max tiles to a valid target
 RESIST_MANA_COST = 5                    # Clumsy mana cost (1st circle Magery)
 RESIST_TARGET_WAIT = 0.6                # Seconds between CastSpell and clicking the target (cursor grace - keep as low as works)
-RESIST_RECOVERY_SEC = 0.25              # Tiny pause after targeting - minimum delay between casts
+CAST_RECOVERY_SEC = 2.5                 # Wait after targeting for cast recovery (base FCR; lower if you have FCR gear)
 STOP_CHECK_CHUNK = 0.5                  # Sleep chunk size while waiting (so the stop message is caught quickly)
 MANA_RESUME_PERCENT = 0.90              # Meditate up to 90% of max mana if starved
 
@@ -140,9 +140,9 @@ def main():
         API.Target(serial)
         if API.StopRequested or API.Player.IsDead:
             break
-        # Minimum gap before the next cast - chunked only enough to keep the
-        # script responsive to stop requests:
-        if wait_with_stop_check(RESIST_RECOVERY_SEC):
+        # Wait out cast recovery before the next cast (chunked so the stop
+        # phrase is still caught promptly).
+        if wait_with_stop_check(CAST_RECOVERY_SEC):
             API.SysMsg("[Resist Assist] Received stop phrase - stopping.", 68)
             return
 
