@@ -1473,6 +1473,7 @@ def TryHonorFullHealthTarget(target):
             honoredTargets[target.Serial] = now + 60.0
             SetTimer('honorVirtueTimer', 5.0)
             api.Pause(0.2)
+            api.SysMsg(f"Honoring {getattr(target, 'Name', 'monster')} ({fame})", 66)
             return True
     
         # Prevent rapid re-attempts on targets that cannot be honored
