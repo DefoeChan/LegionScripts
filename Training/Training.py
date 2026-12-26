@@ -62,6 +62,7 @@ INSTRUMENT_GRAPHICS = [
     0x0EB2,  # Lap Harp
     0x0EB3,  # Lute
     0x0EB4,  # Lute (alt)
+    0x0EB5,  # Koto
     0x2805,  # Bamboo Flute
 ]
 
@@ -581,24 +582,36 @@ def get_backpack_serial():
 
 
 def find_instrument_serial():
-    """Finds any musical instrument in the player's backpack (opening backpack once if needed)."""
+    """Finds any musical instrument in the player's backpack (recursively -
+    instruments may sit inside a bag inside the backpack)."""
     bp_serial = get_backpack_serial()
 
-    for attempt in range(2):
-        if bp_serial:
-            for graphic in INSTRUMENT_GRAPHICS:
-                item = API.FindType(graphic, bp_serial)
-                if item:
+    if bp_serial:
+        try:
+            for item in API.ItemsInContainer(bp_serial, recursive=True):
+                if int(getattr(item, "Graphic", 0) or 0) in INSTRUMENT_GRAPHICS:
                     return item.Serial if hasattr(item, "Serial") else item
+        except Exception:
+            pass
 
         for graphic in INSTRUMENT_GRAPHICS:
-            item = API.FindType(graphic)
+            item = API.FindType(graphic, bp_serial)
             if item:
                 return item.Serial if hasattr(item, "Serial") else item
 
-        if attempt == 0 and bp_serial:
-            API.UseObject(bp_serial)
-            API.Pause(1.0)
+    for graphic in INSTRUMENT_GRAPHICS:
+        item = API.FindType(graphic)
+        if item:
+            return item.Serial if hasattr(item, "Serial") else item
+
+    # Instrument may have been equipped into a hand after being used.
+    for layer in ("OneHanded", "TwoHanded"):
+        try:
+            item = API.FindLayer(layer)
+        except Exception:
+            item = None
+        if item and int(getattr(item, "Graphic", 0) or 0) in INSTRUMENT_GRAPHICS:
+            return item.Serial if hasattr(item, "Serial") else item
 
     return None
 
@@ -1330,6 +1343,60 @@ def train_resisting_spells():
 
 
 # ==========================================
+# Stage 5: Provocation Training (before music - needs the instrument first)
+# ==========================================
+
+def train_provocation():
+    if not should_train_skill("Provocation"):
+        API.SysMsg("Skipping Provocation (not set to Up or already at cap).", 68)
+        return
+
+    skill_cap = get_skill_cap("Provocation")
+    API.SysMsg(f"[Provocation] Starting training (Current: {get_skill_value('Provocation'):.1f} / {skill_cap:.1f})", 66)
+
+    while should_train_skill("Provocation") and not API.Player.IsDead:
+        while check_and_heal_allies():
+            pass
+
+        instrument_serial = find_instrument_serial()
+        if not instrument_serial:
+            API.SysMsg(f"No musical instrument found (Backpack: {get_backpack_serial()})! Stopping Provocation training.", 33)
+            return
+
+        # Provocation needs TWO different mobiles (self against self =
+        # "You can't incite that!"). Wait for at least two in range.
+        others = [m for m in API.GetAllMobiles(distance=10)
+                  if int(getattr(m, "Serial", 0) or 0) != int(getattr(API.Player, "Serial", 0) or 0)
+                  and str(getattr(m, "Notoriety", "")).lower() != "invulnerable"]
+        if len(others) < 2:
+            API.SysMsg(f"Provocation: need 2 mobiles in range (found {len(others)}), waiting...", 33)
+            API.Pause(2.0)
+            continue
+
+        if API.HasTarget():
+            API.CancelTarget()
+
+        API.ClearJournal()
+        API.UseSkill("Provocation")
+
+        # Instrument prompt, then target first mob, then second mob.
+        if API.WaitForTarget(timeout=2.0):
+            if API.InJournal("What instrument shall you play?"):
+                API.Target(instrument_serial)
+                if not API.WaitForTarget(timeout=2.0):
+                    API.Pause(ACTIVE_SKILL_COOLDOWN_SEC)
+                    continue
+            API.Target(others[0].Serial)
+            if API.WaitForTarget(timeout=2.0):
+                API.Target(others[1].Serial)
+
+        API.Pause(ACTIVE_SKILL_COOLDOWN_SEC)
+
+    if not API.Player.IsDead:
+        API.SysMsg(f"Provocation training finished! Current skill: {get_skill_value('Provocation'):.1f}", 65)
+
+
+# ==========================================
 # Stage 6: Musicianship Training
 # ==========================================
 
@@ -1346,6 +1413,7 @@ def train_musicianship():
             pass
 
         instrument_serial = find_instrument_serial()
+        API.SysMsg(f"[Musicianship] loop: skill={get_skill_value('Musicianship'):.1f} cap={get_skill_cap('Musicianship'):.1f} lock={str(getattr(API.GetSkill('Musicianship'), 'Lock', '?'))} instrument={instrument_serial}", 66)
         if not instrument_serial:
             API.SysMsg(f"No musical instrument found (Backpack: {get_backpack_serial()})! Stopping Musicianship training.", 33)
             return
@@ -1354,7 +1422,8 @@ def train_musicianship():
             API.CancelTarget()
 
         API.UseObject(instrument_serial)
-        API.Pause(ACTIVE_SKILL_COOLDOWN_SEC)
+        API.SysMsg(f"[Musicianship] Played instrument {instrument_serial} (skill {get_skill_value('Musicianship'):.1f})", 66)
+        API.Pause(7.0)
 
     if not API.Player.IsDead:
         API.SysMsg(f"Musicianship training finished! Current skill: {get_skill_value('Musicianship'):.1f}", 65)
@@ -3068,6 +3137,7 @@ def main():
         train_evaluating_intelligence,
         train_resisting_spells,
         train_musicianship,
+        train_provocation,
         train_peacemaking,
         # Other spellcrafting (self-cast at home)
         train_chivalry,
