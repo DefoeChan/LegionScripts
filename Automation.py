@@ -145,7 +145,7 @@ def DetermineRole():
         # -> mage-combat pet tank. Checked before IsArcherTamer()/IsKnight() so a
         # taming-heavy char is never misrouted (IsArcherTamer wants Archery/Chivalry
         # >= 40, which this build lacks, but the explicit check keeps it obvious).
-        return "Discord Tamer"
+        return "Bard Tamer"
     elif Functions.IsKnight():
         return "Knight"
     elif Functions.IsArcherTamer():

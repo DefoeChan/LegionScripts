@@ -5,6 +5,7 @@ import re
 import json
 from datetime import datetime, timezone
 from _Data.Data_Items import *
+from _Data.Data_Monsters import MONSTER_FAME, NAMED_MONSTER_FAME
 from _Data.Data_Config import (
     WAYPOINT_DETECT_RANGE, MAGE_MIN_SAFE_DIST, MAGE_MAX_CAST_DIST,
     ENABLE_HUNTING_RUNEBOOK_RECALL, HUNTING_MARKED_RUNES_PER_BOOK,
@@ -1414,33 +1415,30 @@ def IsTargetFullHealth(target):
 
 
 def GetMobileFame(target):
-        """Fame of a mobile, parsed from its OPL text ('Fame: 12,345').
-        Requests the OPL first, waits, re-fetches, then parses. Returns None
-        when the OPL has no fame line. Cached 60s per serial."""
+        """Fame of a monster, from _Data/Data_Monsters.py (ServUO data).
+        Named bosses/small bosses sharing a graphic ID are matched by
+        (graphic, name) first; otherwise the graphic ID alone is used.
+        Returns None for unknown monsters."""
         if target is None:
             return None
-        serial = getattr(target, "Serial", 0)
-        if not serial:
+        graphic = getattr(target, "Graphic", None)
+        if graphic is None:
             return None
-        now = time.time()
-        cached = fameCache.get(serial)
-        if cached and now < cached[1]:
-            return cached[0]
         try:
-            api.RequestOPLData([serial])
+            graphic = int(graphic)
         except Exception:
-            pass
-        api.Pause(0.35)
-        mob = FindObjectSafe(serial) or target
-        text = ""
-        try:
-            text = mob.NameAndProps(wait=True, timeout=1.0) or ""
-        except Exception:
-            text = GetItemFullText(mob)
-        m = re.search(r"Fame:\s*([\d,]+)", text or "")
-        fame = int(m.group(1).replace(",", "")) if m else None
-        fameCache[serial] = (fame, now + 60.0)
-        return fame
+            return None
+        name = str(getattr(target, "Name", "") or "").strip().lower()
+        if name.startswith("an "):
+            name = name[3:]
+        elif name.startswith("a "):
+            name = name[2:]
+        if name:
+            fame = NAMED_MONSTER_FAME.get((graphic, name))
+            if fame is not None:
+                return fame
+        return MONSTER_FAME.get(graphic)
+
 
 
 def TryHonorFullHealthTarget(target):
@@ -2028,7 +2026,7 @@ def IsWaitingForLoot(mobs):
 
 
 def TryBardDebuffTarget(target):
-        """Applies Discordance for Discord Tamer before/during combat."""
+        """Applies Discordance for Bard Tamer before/during combat."""
         if not target or target.Distance > 10:
             return False
     
@@ -2726,7 +2724,7 @@ def RecallHomeUsingBook(max_attempts=5):
                     _role = globals().get("characterRole", "")
                     if _role == "Miner":
                         _handler = globals().get("HandleMinerDefense")
-                    elif _role in ("Discord Tamer", "Mage"):
+                    elif _role in ("Bard Tamer", "Mage"):
                         _handler = globals().get("HandleMageCombat")
                     else:
                         _handler = globals().get("HandleWeaponCombat")

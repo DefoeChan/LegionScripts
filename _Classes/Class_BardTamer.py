@@ -5,7 +5,7 @@ import _Functions.Functions as Functions
 from _Data.Data_Items import bandageItemID, FACETS
 
 
-class Class_DiscordTamer(Class_Mage):
+class Class_BardTamer(Class_Mage):
     """
     Mage-combat Tamer (build: Animal Taming 120 / Animal Lore 120 / Veterinary 100 /
     Magery 100 / Meditation 70 / Musicianship 120 / Discordance 120).
@@ -32,8 +32,11 @@ class Class_DiscordTamer(Class_Mage):
 
     def __init__(self, api):
         super().__init__(api)
-        self.name = "DiscordTamer"
-        self.is_discord_mage = True  # Discordance debuff step (Class_Mage)
+        self.name = "BardTamer"
+        self.is_bard = True          # bard debuff step (Class_Mage)
+        self.offensive_spells = False  # Bard Tamer: no Energy Bolt / Wither - mana reserved for Remote Cure + Greater Heal
+        self.bard_skill = "Discordance"  # detected on start: Discordance / Peacemaking / Provocation
+        self.mana_reserve = 30        # keep this much mana for Remote Cure (10) + Greater Heal (11)
         self.kites_enemies = True    # kite like the Mage; hug the pet only when it's hurt
         self._petAggroHoldSerial = 0  # target whose first spell was already held
         self._petAttackSerial = 0     # target the guard-mode pet was already sent at
@@ -53,8 +56,9 @@ class Class_DiscordTamer(Class_Mage):
         self._careFollowing = False   # True while AutoFollow is active on the care target
 
     def on_start(self):
-        print("[Tamer] Starting operations...")
-        self.api.SysMsg("Tamer: kiting mage combat + pet care active.", 33)
+        print("[BardTamer] Starting operations...")
+        self._DetectBardSkill()
+        self.api.SysMsg(f"Bard Tamer: bard skill = {self.bard_skill} (no offensive spells; mana reserved for Remote Cure / Greater Heal).", 33)
 
     # ------------------------------------------------------------------ #
     #  Main Loop (same shape as the Mage, pet care swapped for bandages)
@@ -612,17 +616,26 @@ class Class_DiscordTamer(Class_Mage):
                 best = m
         return best
 
-    def _GreatHealAllies(self, mobiles):
-        """Greater Heal the first ALLY CHARACTER below GUILD_CHAR_HP_PCT.
+    def _DetectBardSkill(self):
+        """Pick the bard skill this character actually has (highest value of
+        Discordance / Peacemaking / Provocation) - checked once on start."""
+        best, best_val = "Discordance", -1.0
+        for skill in ("Discordance", "Peacemaking", "Provocation"):
+            val = Functions.GetSkill(skill)
+            if val > best_val:
+                best, best_val = skill, val
+        self.bard_skill = best
+        return best
 
-        Ally = ally notoriety (the dynamic test Training.py's Veterinary /
-        guildmate healing uses); humanoid characters only - anything that
-        looks like a pet gets bandages instead. No name list required."""
+    def _GreatHealAllies(self, mobiles):
+        """Remote Cure / Greater Heal the first ally (character OR pet) below
+        GUILD_CHAR_HP_PCT, or the first poisoned ally. Mana is reserved for
+        these two spells (see mana_reserve)."""
         if not mobiles or not Functions.CheckTimer('guildHealTimer'):
             return False
         magery = Functions.GetSkill('Magery')
         mana = getattr(self.api.Player, "Mana", 0) or 0
-        if magery < 50.0 or mana < 11:
+        if magery < 50.0:
             return False
         my_serial = int(getattr(self.api.Player, "Serial", 0) or 0)
         for m in mobiles:
@@ -631,10 +644,20 @@ class Class_DiscordTamer(Class_Mage):
                     continue
             except Exception:
                 continue
-            if not Functions.IsAllyMobile(m) or Functions.IsPetMobile(m):
-                continue            # pets get bandages; only characters get spells
+            if not Functions.IsAllyMobile(m):
+                continue
+            # Remote Cure first: poisoned ally (10 mana), then Greater Heal (11).
+            if getattr(m, "IsPoisoned", False) and mana >= 10:
+                self.api.CancelTarget()
+                self.api.CastSpell('Remote Cure')
+                if self.api.WaitForTarget(timeout=2.0):
+                    self.api.Target(m.Serial)
+                    Functions.SetTimer('guildHealTimer', 3.0)
+                    return True
+                Functions.SetTimer('guildHealTimer', 1.5)
+                return False
             frac = self._HpFrac(m)
-            if frac is None or frac >= self.GUILD_CHAR_HP_PCT:
+            if frac is None or frac >= self.GUILD_CHAR_HP_PCT or mana < 11:
                 continue
             self.api.CancelTarget()
             self.api.CastSpell('Greater Heal')

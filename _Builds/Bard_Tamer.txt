@@ -1,4 +1,4 @@
-# Discord Tamer - generated from Google Sheet 'Ultima Online', tab 'Class - Discord Tamer'
+# Bard Tamer - generated from Google Sheet 'Ultima Online', tab 'Class - Bard Tamer'
 # Source of truth: the sheet. Do not hand-edit.
 # Pet: Greater Dragon
 

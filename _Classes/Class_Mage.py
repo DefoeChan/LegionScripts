@@ -30,12 +30,13 @@ class Class_Mage(ClassBase):
     - Walks the facet rail whenever no hostile mobs are around (delegated to
       RailWalker, same as the Knight).
 
-    Class_DiscordTamer subclasses this and flips is_discord_mage = True to add
+    Class_BardTamer subclasses this and flips is_bard = True to add
     the Discordance / Peacemaking debuff step before the spell rotation.
     """
 
-    # Flipped to True by Class_DiscordTamer
-    is_discord_mage = False
+    # Flipped to True by Class_BardTamer
+    is_bard = False
+    offensive_spells = True   # Bard Tamer sets False: no Energy Bolt / Wither
 
     # Roles can opt out of kiting entirely (kites_enemies = False), or suppress
     # the back-off per tick via _HoldForPetCare() - the Tamer holds beside its
@@ -334,7 +335,7 @@ class Class_Mage(ClassBase):
     # ------------------------------------------------------------------ #
     def HandleMageCombat(self):
         """
-        Ranged Mage / Discord Tamer combat:
+        Ranged Mage / Bard Tamer combat:
         - Never uses WarMode / API.Attack() so the client never rushes into melee range.
         - Backs off ONLY when an enemy is directly next to us (adjacent tile),
           with a short 3-tile step-back (MAGE_BACKOFF_TRIGGER_DIST / MAGE_BACKOFF_STEP).
@@ -446,8 +447,8 @@ class Class_Mage(ClassBase):
             Functions.RunToTile(targetToAttack.X, targetToAttack.Y)
             return
 
-        # 6. Discordance debuff if Discord Tamer
-        if self.is_discord_mage:
+        # 6. Bard debuff if Bard Tamer
+        if self.is_bard:
             self.TryBardDebuffTarget(targetToAttack)
 
         # 7. Defensive / utility buffs (Attune Weapon)
@@ -461,6 +462,10 @@ class Class_Mage(ClassBase):
             return
 
         # 8. Offensive spell rotation from safe ranged distance
+        #    (Bard Tamer: offensive_spells is False - mana is reserved for
+        #    Remote Cure / Greater Heal, never for Energy Bolt / Wither.)
+        if not self.offensive_spells:
+            return
         if not Functions.CheckTimer('mageCastTimer'):
             return
 
@@ -515,10 +520,10 @@ class Class_Mage(ClassBase):
         return False
 
     # ------------------------------------------------------------------ #
-    #  Bard Debuff (Discord Tamer only)
+    #  Bard Debuff (Bard Tamer only)
     # ------------------------------------------------------------------ #
     def TryBardDebuffTarget(self, target):
-        """Applies Discordance for Discord Tamer before/during combat."""
+        """Applies the detected bard skill (Discordance / Peacemaking / Provocation)."""
         if not target or target.Distance > 10:
             return False
 
@@ -528,9 +533,8 @@ class Class_Mage(ClassBase):
         if not Functions.CheckTimer('bardDebuffTimer'):
             return False
 
-        disc_skill = Functions.GetSkill('Discordance')
-        peace_skill = Functions.GetSkill('Peacemaking')
-        if disc_skill < 50.0 and peace_skill < 50.0:
+        skill_to_use = getattr(self, "bard_skill", "Discordance")
+        if Functions.GetSkill(skill_to_use) < 50.0:
             return False
 
         bp = Functions.GetBackpack()
@@ -544,7 +548,6 @@ class Class_Mage(ClassBase):
         if not instrument:
             return False
 
-        skill_to_use = 'Discordance' if disc_skill >= peace_skill else 'Peacemaking'
         if hasattr(self.api, "UseSkill"):
             self.api.CancelTarget()
             self.api.UseSkill(skill_to_use)
@@ -556,6 +559,12 @@ class Class_Mage(ClassBase):
                         self.api.Target(target.Serial)
                 else:
                     self.api.Target(target.Serial)
+                # Provocation needs a second target: the mob to provoke against.
+                if skill_to_use == "Provocation" and self.api.WaitForTarget(timeout=1.5):
+                    others = [m for m in Functions.GetAggressiveMobs()
+                              if m.Serial != target.Serial and m.Distance <= 10]
+                    if others:
+                        self.api.Target(min(others, key=lambda m: m.Distance).Serial)
         self.discordedTargets[target.Serial] = now + 20.0
         Functions.SetTimer('bardDebuffTimer', 6.0)
         self.api.Pause(0.25)
@@ -565,7 +574,7 @@ class Class_Mage(ClassBase):
     #  Self Healing
     # ------------------------------------------------------------------ #
     def HandleMageHealing(self):
-        """Handles self-cure and self-healing for Mage / Discord Tamer roles."""
+        """Handles self-cure and self-healing for Mage / Bard Tamer roles."""
         if not Functions.CheckTimer('mageHealTimer'):
             return False
 
