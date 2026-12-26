@@ -44,6 +44,7 @@ pfLastMoveTime = 0.0     # wall-clock time we last moved (stall detect)
 PF_STALL_SEC = 4.0       # seconds of "pathfinding" with no movement before direct running
 PF_REISSUE_SPACING_SEC = 1.0  # min seconds between client Pathfind commands (anti-spam gate)
 honoredTargets = {}
+fameCache = {}          # serial -> (fame, expiry) for GetMobileFame
 discordedTargets = {}  # Discordance/Peacemaking debuff tracker: {serial: expiry_timestamp}
 
 
@@ -1412,8 +1413,39 @@ def IsTargetFullHealth(target):
         return False
 
 
+def GetMobileFame(target):
+        """Fame of a mobile, parsed from its OPL text ('Fame: 12,345').
+        Requests the OPL first, waits, re-fetches, then parses. Returns None
+        when the OPL has no fame line. Cached 60s per serial."""
+        if target is None:
+            return None
+        serial = getattr(target, "Serial", 0)
+        if not serial:
+            return None
+        now = time.time()
+        cached = fameCache.get(serial)
+        if cached and now < cached[1]:
+            return cached[0]
+        try:
+            api.RequestOPLData([serial])
+        except Exception:
+            pass
+        api.Pause(0.35)
+        mob = FindObjectSafe(serial) or target
+        text = ""
+        try:
+            text = mob.NameAndProps(wait=True, timeout=1.0) or ""
+        except Exception:
+            text = GetItemFullText(mob)
+        m = re.search(r"Fame:\s*([\d,]+)", text or "")
+        fame = int(m.group(1).replace(",", "")) if m else None
+        fameCache[serial] = (fame, now + 60.0)
+        return fame
+
+
 def TryHonorFullHealthTarget(target):
-        """Honors the target via Legion api.Virtue('Honor') before attacking if the target is at full health."""
+        """Honors the target via Legion api.Virtue('Honor') before attacking if the target is at full health.
+        Never honors monsters below 10,000 fame (fame from OPL; unknown fame still honors)."""
         if not target or getattr(target, "IsDead", False):
             return False
         if target.Distance > 12:
@@ -1425,7 +1457,11 @@ def TryHonorFullHealthTarget(target):
     
         if not IsTargetFullHealth(target):
             return False
-    
+
+        fame = GetMobileFame(target)
+        if fame is not None and fame < 10000:
+            return False
+
         if not CheckTimer('honorVirtueTimer'):
             return False
     
